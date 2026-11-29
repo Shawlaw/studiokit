@@ -481,9 +481,9 @@ const INTERFACES = [
     critical: true,
   },
   {
-    name: 'I07 首页未读/续读来信回访入口与 ?careerLetter=1',
+    name: 'I07 首页未读和续读来信直接打开弹窗',
     file: 'apps/arcade/index.html',
-    needles: ['旧港有一封来信', '继续旧港来信', 'careerLetter=1'],
+    needles: ['旧港有一封来信', '继续旧港来信', "openHallCareerPanel('letter', letterButton)"],
     critical: true,
   },
   {
@@ -568,11 +568,7 @@ async function checkConsole(cdp, label) {
     J({ actionable, externalAudio }));
 }
 
-/**
- * 等待游戏页 bridge ready。默认还要求 `?careerTest=1` 测试钩子；
- * 真实首页回访链接按设计不带该参数，只有生产 `ArcadeCareer.ready`，
- * 这类调用传 requireTestApi=false，只等公开 ready 并验证 available。
- */
+/** 等待 bridge ready。默认要求游戏页的 `?careerTest=1` 测试钩子，生产页面只等公开 ready。 */
 async function waitBridge(cdp, label, requireTestApi = true) {
   const readyExpr = requireTestApi
     ? '!!(window.ArcadeCareer && window.ArcadeCareer.ready && window.__arcadeCareerTest)'
@@ -632,8 +628,7 @@ async function readOnlyState(cdp) {
     const test = window.__arcadeCareerTest;
     const api = window.ArcadeCareer;
     const safe = (promise) => Promise.resolve(promise).catch(() => null);
-    /* 首页回访/投递落在生产游戏页（无 ?careerTest=1），没有 __arcadeCareerTest；
-       优先测试钩子 db，缺失时回退生产公开只读接口（若存在 ArcadeCareer.db），
+    /* 首页字条使用生产 bridge。优先测试钩子 db，缺失时回退生产公开只读接口（若存在 ArcadeCareer.db），
        再退到 ArcadeCareer.backup.exportCareerLife（内部只用 db.exportAll）。
        绝不调用 ensureCareer 或任何写入口。 */
     let db = test && typeof test.db === 'function' ? test.db() : null;
@@ -1376,20 +1371,6 @@ async function phaseDiscovery(cdp, gameId) {
   await checkConsole(cdp, 'discovery-' + gameId);
 }
 
-/**
- * 首页链接是真实的整页导航：clickVisible 返回时 CDP 上下文仍可能是旧首页文档，
- * 单独的 location.search 断言不足以证明已进入游戏页。必须同时等到 pathname 含
- * /games/ 与 search 含 careerLetter=1，再 waitBridge，否则会在旧文档上超时。
- */
-async function waitForRevisitUrl(cdp, label) {
-  step('revisit-url:' + label);
-  const expression = 'location.pathname.indexOf("/games/") >= 0 && location.search.indexOf("careerLetter=1") >= 0';
-  await cdp.waitFor(expression, { timeout: 20000 });
-  const url = await cdp.evaluate('({ path: location.pathname, search: location.search })');
-  gate('HOME ' + label + ' 真实导航到游戏页且带回访参数', url.path.indexOf('/games/') >= 0 && url.search.indexOf('careerLetter=1') >= 0, J(url));
-  return url;
-}
-
 async function phaseHomepageRevisit(cdp) {
   step('phase:homepage-revisit');
   /* 故意不点 chip。先用结算内的回看按钮解除遮罩，再点游戏顶栏返回。 */
@@ -1397,64 +1378,121 @@ async function phaseHomepageRevisit(cdp) {
   gate('HOME 通过结算回看让出顶栏', /回看/.test(review.text), J(review.text));
   await cdp.waitFor(`!!document.querySelector('[data-overlay].is-reviewing')`, { timeout: 5000 });
   await pressVisible(cdp, '.studiokit-shell-home[href], .game-topbar .ac-back[href]', '错过结算线索后回街机厅');
-  await cdp.waitFor(`!!document.querySelector('[data-letter-entry]')`, { timeout: 15000 });
-  await cdp.waitFor(`(() => { const el = document.querySelector('[data-letter-entry]'); return !!el && el.hidden === false; })()`, { timeout: 12000 });
-  const entry1 = await cdp.evaluate(`(() => {
-    const el = document.querySelector('[data-letter-entry]');
-    const link = el && el.querySelector('[data-letter-label]');
-    return { text: link ? (link.textContent || '').trim() : null, href: link ? link.getAttribute('href') : null };
-  })()`);
-  gate('HOME 未读线索在首页继续上次附近显示次级入口', entry1.text === '旧港有一封来信' && entry1.href === 'games/pendulum-tower.html?careerLetter=1', J(entry1));
-
-  /* 真实点击回访链接（不是直接改 URL）。 */
-  await pressVisible(cdp, '[data-letter-entry] [data-letter-label]', '首页来信入口');
-  await waitForRevisitUrl(cdp, '未读来信回访');
-  /* 首页回访链接不带 careerTest=1：只等公开 bridge ready。 */
-  await waitBridge(cdp, 'careerLetter-revisit', false);
-  await configureCommissionCatalog(cdp, 'revisit-unread');
-  await waitPanel(cdp, 'mailbox', 15000);
-  const mailbox1 = await panelSnapshot(cdp, 'mailbox');
-  gate('HOME 回访自动重显未读来信（且留在游戏页）', !!(mailbox1 && mailbox1.text.length > 20), J(mailbox1 && mailbox1.text.slice(0, 300)));
+  const entry = '[data-letter-entry]:not([hidden]) button[data-letter-label]';
+  const mailbox = '[data-career-panel="mailbox"]';
+  const letter = mailbox + ' .ac-career-ui__letter';
+  await cdp.waitFor(`!!document.querySelector(${J(entry)})`, { timeout: 15000 });
+  const homeUrl = await cdp.evaluate('location.href');
+  const unread = await pressVisible(cdp, entry, '首页来信入口');
+  gate('HOME 未读线索在首页继续上次附近显示次级入口', unread.text === '旧港有一封来信', J(unread));
+  await cdp.waitFor(`!!document.querySelector(${J(letter)})`, { timeout: 15000 });
+  const firstLetter = await cdp.text(letter + ' .ac-career-letter__body');
+  gate('HOME 未读来信原地打开新版字条', !!firstLetter && await cdp.evaluate('location.href') === homeUrl, J(firstLetter));
   await forbiddenTextScan(cdp, 'revisit-mailbox');
-  /* 从信箱内的首页出口离开，保留「已读、未投递」状态。 */
-  await pressVisible(cdp, '[data-career-panel="mailbox"] .ac-career-hub-back', '读信后回街机厅');
-  await cdp.waitFor(`!!document.querySelector('[data-letter-entry]')`, { timeout: 15000 });
+  await pressVisible(cdp, mailbox + ' [data-action="defer-invitation"]', '暂缓邀请并关闭字条');
+  await cdp.waitFor(`!document.querySelector(${J(mailbox)}) && document.activeElement.matches(${J(entry)})`);
+  await cdp.waitFor(`document.querySelector(${J(entry)})?.textContent.trim() === '继续旧港来信'`, { timeout: 10000 });
 
-  /* 读过但未投递：首页显示「继续旧港来信」。 */
-  await cdp.waitFor(`(() => { const el = document.querySelector('[data-letter-entry]'); return !!el && el.hidden === false; })()`, { timeout: 12000 });
-  const entry2 = await cdp.evaluate(`(() => { const link = document.querySelector('[data-letter-entry] [data-letter-label]'); return { text: link ? (link.textContent || '').trim() : null, href: link ? link.getAttribute('href') : null }; })()`);
-  gate('HOME 读过未投递显示「继续旧港来信」', entry2.text === '继续旧港来信' && entry2.href === 'games/pendulum-tower.html?careerLetter=1', J(entry2));
-  await pressVisible(cdp, '[data-letter-entry] [data-letter-label]', '首页续读入口');
-  await waitForRevisitUrl(cdp, '已读未投递续读');
-  /* 同上：真实首页续读链接只有生产 bridge。 */
-  await waitBridge(cdp, 'careerLetter-undelivered', false);
-  await configureCommissionCatalog(cdp, 'revisit-read');
-  await waitPanel(cdp, 'mailbox', 15000);
+  const resume = await pressVisible(cdp, entry, '首页续读入口');
+  gate('HOME 读过未投递显示「继续旧港来信」', resume.text === '继续旧港来信', J(resume));
+  await cdp.waitFor(`!!document.querySelector(${J(letter)})`, { timeout: 15000 });
+  const resumedLetter = await cdp.text(letter + ' .ac-career-letter__body');
+  gate('HOME 续读在首页打开同一张新版字条', resumedLetter === firstLetter && await cdp.evaluate('location.href') === homeUrl, J(resumedLetter));
 }
 
-async function phaseSingleDelivery(cdp, gameId) {
-  step('phase:single-delivery');
-  await configureCommissionCatalog(cdp, gameId + '-delivery');
-  /* 首封未投递：产品只显示 [data-action="send-to-port"]「送去折光港」，
-     旧「按地址投递 · 去港口」按设计隐藏；已投递/回看仍用 open-town，不全局替换。 */
-  const actionCount = await cdp.evaluate(`(() => {
-    const panel = document.querySelector('[data-career-panel="mailbox"]');
-    if (!panel) return { sendToPort: 0, town: 0, deliveryLike: 0, text: '' };
-    const visible = (node) => !!node && !node.hidden && node.getClientRects && node.getClientRects().length > 0;
-    const buttons = Array.from(panel.querySelectorAll('button')).filter(visible);
-    const send = buttons.filter((button) => button.getAttribute('data-action') === 'send-to-port');
-    const town = buttons.filter((button) => button.getAttribute('data-action') === 'open-town');
-    const deliveryLike = buttons.filter((button) => /按地址投递|送去折光港/.test(button.textContent || ''));
-    return {
-      sendToPort: send.length,
-      town: town.length,
-      deliveryLike: deliveryLike.length,
-      text: (panel.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 600),
-    };
+async function runHallLetterFocusFallback(cdp) {
+  await go(cdp, gameUrl('pendulum-tower'), 'hall-letter-focus-fixture');
+  await waitBridge(cdp, 'hall-letter-focus-fixture');
+  const seeded = await cdp.evaluate(`(async () => {
+    const api = window.ArcadeCareer;
+    await api.db.ensureCareer({ originGameId: 'pendulum-tower' });
+    const state = api.state();
+    const at = new Date().toISOString();
+    state.stage = 'LOCAL';
+    state.portSeenAt = at;
+    state.firstSourceGame = 'pendulum-tower';
+    state.firstClueId = 'CL-pendulum-tower';
+    state.clues = { 'CL-pendulum-tower': { sourceGame: 'pendulum-tower', seenAt: at, openedAt: null } };
+    return api.saveState(state);
   })()`);
-  gate('LETTER 只保留一个主动作「把单据送到旧港」',
-    actionCount.deliveryLike === 1 && actionCount.sendToPort + actionCount.town === 1,
-    J(actionCount));
+  ensure(seeded && seeded.ok === true, '焦点回归 fixture 写入失败: ' + J(seeded));
+  await go(cdp, HOME_URL, 'hall-letter-focus-home');
+  const entry = '[data-letter-entry]:not([hidden]) button[data-letter-label]';
+  const mailbox = '[data-career-panel="mailbox"]';
+  await cdp.waitFor(`!!document.querySelector(${J(entry)})`);
+  await pressVisible(cdp, entry, '打开已入港后的未读来信');
+  await cdp.waitFor(`!!document.querySelector(${J(mailbox + ' .ac-career-ui__letter')})`);
+  await pressVisible(cdp, mailbox + ' [data-action^="defer-"]', '关闭已入港后的来信');
+  await cdp.waitFor(`document.querySelector('[data-letter-entry]').hidden && document.activeElement.matches('[data-career-entry]')`, { timeout: 10000 });
+  gate('HOME 已入港未读来信关闭后隐藏入口并把焦点落到旧港生涯', true);
+  await checkConsole(cdp, 'hall-letter-focus');
+}
+
+async function runTowerLetterRevisit(cdp) {
+  await go(cdp, gameUrl('pendulum-tower'), 'tower-letter');
+  await waitBridge(cdp, 'tower-letter');
+  await startOverlay(cdp, '层塔经典');
+  for (const floor of [1, 2]) {
+    ensure(await cdp.evaluate('__arcadeTest.releaseWhenTowerAligned(0, 8)'), '层塔未能释放第 ' + floor + ' 箱');
+    await cdp.waitFor(`__arcadeTest.info().floorsReached === ${floor}`);
+  }
+  ensure(await cdp.evaluate('__arcadeTest.releaseWhenTowerAligned(80, 3)'), '层塔未能落空结算');
+  const mailbox = '[data-career-panel="mailbox"]';
+  const letter = mailbox + ' .ac-career-ui__letter';
+  await pressVisible(cdp, '[data-career-clue="CL-pendulum-tower"] button', '层塔结算字条');
+  await cdp.waitFor(`!!document.querySelector(${J(letter)})`);
+  const body = await cdp.text(letter + ' .ac-career-letter__body');
+  const sender = await cdp.text(letter + ' .ac-career-letter__sender');
+  gate('TOWER-LETTER 层塔字条正文与落款明确记录员身份',
+    body?.includes('我是吊装验收组的记录员') && body.includes('P-07') && body.includes('复写联') && sender?.includes('吊装验收组记录员'), J({ body, sender }));
+  await pressVisible(cdp, mailbox + ' [data-action^="defer-"]', '把层塔来信留待下次');
+  await pressVisible(cdp, '[data-overlay] [data-ov-review]', '回看层塔结算');
+  await cdp.waitFor(`!!document.querySelector('[data-overlay].is-reviewing')`);
+  await pressVisible(cdp, '.studiokit-shell-home[href], .game-topbar .ac-back[href]', '从层塔回街机厅');
+  const entry = '[data-letter-entry]:not([hidden]) button[data-letter-label]';
+  await cdp.waitFor(`!!document.querySelector(${J(entry)})`);
+  const homeUrl = await cdp.evaluate('location.href');
+  const resume = await pressVisible(cdp, entry, '续读层塔来信');
+  await cdp.waitFor(`!!document.querySelector(${J(letter)})`);
+  gate('TOWER-LETTER 暂缓后首页原地打开同一封新版字条',
+    resume.text === '继续旧港来信' && await cdp.evaluate('location.href') === homeUrl &&
+    await cdp.text(letter + ' .ac-career-letter__body') === body && await cdp.text(letter + ' .ac-career-letter__sender') === sender);
+  const identity = await careerIdentitySnapshot(cdp);
+  gate('TOWER-LETTER 暂缓和续读不建立身份或接单', identity.ok && identity.originGameId === null &&
+    identity.professions.length === 0 && identity.run === null, J(identity));
+  const defer = mailbox + ' [data-action^="defer-"]';
+  await cdp.waitFor(`!!document.querySelector(${J(defer)})`);
+  gate('TOWER-LETTER 首页字条打开时锁定背景滚动',
+    await cdp.evaluate(`getComputedStyle(document.documentElement).overflowY === 'hidden'`));
+  await viewportChecks(cdp, '首页层塔字条', [defer]);
+  await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+  const desktop = await cdp.evaluate(`(() => {
+    const rect = document.querySelector(${J(letter)}).getBoundingClientRect();
+    return rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight;
+  })()`);
+  gate('TOWER-LETTER 桌面字条完整显示', desktop);
+  const homeScroll = await cdp.evaluate('scrollY');
+  await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  await cdp.waitFor(`!document.querySelector(${J(mailbox)}) && document.activeElement.matches(${J(entry)})`);
+  gate('TOWER-LETTER Esc 关闭后恢复首页焦点、滚动与背景',
+    await cdp.evaluate(`scrollY === ${homeScroll} && getComputedStyle(document.documentElement).overflowY !== 'hidden'`));
+
+  await go(cdp, gameUrl('pendulum-tower') + '?careerLetter=1', 'tower-letter-deep-link');
+  await waitBridge(cdp, 'tower-letter-deep-link', false);
+  await cdp.waitFor(`!!document.querySelector(${J(letter)})`, { timeout: 15000 });
+  gate('TOWER-LETTER 旧 ?careerLetter=1 深链复用同一封新版字条',
+    await cdp.text(letter + ' .ac-career-letter__body') === body && await cdp.text(letter + ' .ac-career-letter__sender') === sender);
+  await pressVisible(cdp, mailbox + ' [data-action^="defer-"]', '关闭深链字条');
+  await checkConsole(cdp, 'tower-letter');
+}
+
+async function phaseInvitationAndArrival(cdp, gameId) {
+  step('phase:invitation-and-arrival');
+  await configureCommissionCatalog(cdp, gameId + '-invitation');
+  const actions = await cdp.evaluate(`Array.from(document.querySelectorAll('[data-career-panel="mailbox"] button[data-action]'))
+    .filter(button => button.getClientRects().length).map(button => button.dataset.action)`);
+  gate('LETTER 新版字条提供接受和暂缓邀请', J(actions) === J(['accept-invitation', 'defer-invitation']), J(actions));
   const letter = await cdp.evaluate(`(() => {
     const panel = document.querySelector('[data-career-panel="mailbox"]');
     const body = panel && panel.querySelector('.ac-career-letter__body');
@@ -1463,29 +1501,11 @@ async function phaseSingleDelivery(cdp, gameId) {
     return { body: body ? (body.textContent || '').trim().slice(0, 500) : null, address: address ? (address.textContent || '').trim() : null, sender: sender ? (sender.textContent || '').trim() : null };
   })()`);
   gate('LETTER 信件给出身份线索、地址与旧港去向', !!(letter.body && letter.body.length > 20 && letter.address), J(letter));
-  const primaryAction = actionCount.sendToPort === 1
-    ? '[data-career-panel="mailbox"] [data-action="send-to-port"]'
-    : '[data-career-panel="mailbox"] [data-action="open-town"]';
-  await viewportChecks(cdp, '信箱', [primaryAction]);
-
-  const beforeDelivery = await careerIdentitySnapshot(cdp);
-  gate('LETTER 读信后仍无生涯身份与职业 run',
-    beforeDelivery.ok === true && beforeDelivery.originGameId === null && beforeDelivery.professions.length === 0 &&
-      beforeDelivery.run === null && beforeDelivery.hasCareerParam === false,
-    J(beforeDelivery));
-
-  const before = await cdp.evaluate('location.href');
-  await pressVisible(cdp, primaryAction, '把旧物送到旧港');
-  await cdp.waitFor(`(() => {
-    const b = document.querySelector('[data-career-panel="mailbox"] [data-action="accept-invitation"]');
-    return !!b && !b.hidden && !b.disabled && b.getClientRects().length > 0;
-  })()`, { timeout: 10000 });
-  const afterDelivery = await careerIdentitySnapshot(cdp);
-  gate('LETTER 一次投递只送达信件，不自动建身份/开港口/接委托',
-    afterDelivery.ok === true && afterDelivery.originGameId === null && afterDelivery.professions.length === 0 &&
-      afterDelivery.run === null && afterDelivery.hasCareerParam === false &&
-      await cdp.evaluate('location.href') === before,
-    J(afterDelivery));
+  const beforeAcceptance = await careerIdentitySnapshot(cdp);
+  gate('LETTER 读信、暂缓和续读后仍无生涯身份与职业 run',
+    beforeAcceptance.ok === true && beforeAcceptance.originGameId === null && beforeAcceptance.professions.length === 0 &&
+      beforeAcceptance.run === null && beforeAcceptance.hasCareerParam === false,
+    J(beforeAcceptance));
 
   const clueId = gameId === MEMORY_ORIGIN ? 'CL-memory-flip' : ORIGIN_CLUE;
   const invitation = await cdp.evaluate(`window.ArcadeCareer.invitationForClue(${J(clueId)})`);
@@ -1516,15 +1536,17 @@ async function phaseSingleDelivery(cdp, gameId) {
   await pressVisible(cdp, '[data-career-panel="mailbox"] [data-action="invitation-port"]', '接受邀请后去港口');
   /* 0.23：接受邀请后先进入首次到港叙事面板（P03），第一份工作必须来自真实
      port 投影，且仍由玩家显式点击；未接受职业/隐藏任务不得出现。 */
-  const arrivalPanel = await waitPanel(cdp, 'arrival', 15000);
-  /* 到港面板先出标题、再异步填叙事与首单；必须等到真实投影行渲染完再取样。 */
+  /* 到港面板先出标题、再异步填叙事与首单；等真实投影行渲染完后再取整份快照，
+     不能用 waitPanel 返回的初始「旧港邀请」标题断言正文。 */
   await cdp.waitFor(`(() => {
     const panel = document.querySelector('[data-career-panel="arrival"]');
     if (!panel) return false;
     const shell = panel.querySelector('.ac-career-ui__panel');
     return !!shell && shell.getAttribute('data-shell-state') === 'normal'
-      && panel.querySelectorAll('[data-action]').length >= 2;
+      && panel.querySelectorAll('[data-action]').length >= 2
+      && panel.querySelector('.ac-career-ui__story-work-title');
   })()`, { timeout: 15000 });
+  const arrivalPanel = await panelSnapshot(cdp, 'arrival');
   /* 0.23 到港叙事面板关闭后无法再读：等真实内容渲染完再取样，供 verifyOriginArrival 逐游戏断言寄信人/旧物。 */
   QA.arrivalText[gameId] = await cdp.evaluate("(() => { const panel = document.querySelector('[data-career-panel=\"arrival\"]'); return panel ? panel.innerText : ''; })()");
   const arrivalProjection = await cdp.evaluate(`(async () => {
@@ -2265,7 +2287,7 @@ async function verifyOrderProgress(cdp, label, commissionId, ticketId, expectedF
 async function runOriginToTown(cdp, gameId) {
   await phaseDiscovery(cdp, gameId);
   await phaseHomepageRevisit(cdp);
-  await phaseSingleDelivery(cdp, gameId);
+  await phaseInvitationAndArrival(cdp, gameId);
 }
 
 async function runFullFlow(cdp, browser, newPage, campaign, commissions) {
@@ -3621,6 +3643,8 @@ async function main() {
       const campaign = readJson('apps/arcade/career/content/campaign.json');
       const commissions = readJson('apps/arcade/career/content/commissions.json').commissions;
       if (!memoryOriginOnly && !crossoverOnly) {
+        await runBrowserScenario('首页已入港来信关闭回焦', runHallLetterFocusFallback);
+        await runBrowserScenario('层塔暂缓与首页续读来信', runTowerLetterRevisit);
         await runBrowserScenario('二十一点到研究终局', (cdp, browser, newPage) => runFullFlow(cdp, browser, newPage, campaign, commissions));
       }
       if (!crossoverOnly) {

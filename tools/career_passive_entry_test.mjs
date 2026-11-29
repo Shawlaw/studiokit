@@ -4,7 +4,7 @@
  *
  * 真实加载 apps/arcade/index.html 的页内脚本，用最小 DOM + IDB 桩驱动，断言：
  *  1. 无线索 / 无生涯库 → 无来信小字、无生涯设置入口，中心页只有经典目录。
- *  2. 未读线索 → 「继续上次」附近的低强调小字「旧港有一封来信」（?careerLetter=1）；
+ *  2. 未读线索 → 「继续上次」附近的低强调按钮「旧港有一封来信」；
  *     已读未投递 → 「继续旧港来信」；都不切视图、不创建生涯。
  *  3. 生涯身份建立后 → 经典目录旁显示常驻「旧港生涯」内容入口；不恢复视图切换。
  *  4. 生涯已开启 → 页尾「生涯设置」；封存后 → 页尾「生涯设置（已封存）」、
@@ -82,7 +82,9 @@ check('CE-S 页尾生涯设置入口存在且链接固定 ?careerPanel=settings'
   const href = HUB_HTML.indexOf('href="games/pendulum-tower.html?careerPanel=settings"');
   return footer >= 0 && entry > footer && href > entry;
 })());
-check('CE-S 保留 ?careerLetter=1 回访路由', HUB_HTML.indexOf('games/pendulum-tower.html?careerLetter=1') >= 0);
+check('CE-S 首页来信使用原地弹窗入口',
+  /<button[^>]+data-letter-label aria-haspopup="dialog"/.test(HUB_HTML) &&
+  HUB_HTML.includes("openHallCareerPanel('letter', letterButton)") && !HUB_HTML.includes('?careerLetter=1'));
 check('CE-S 生涯身份建立后的常驻内容入口存在', (() => {
   const resume = HUB_HTML.indexOf('data-resume-section');
   const entry = HUB_HTML.indexOf('data-career-entry');
@@ -90,7 +92,7 @@ check('CE-S 生涯身份建立后的常驻内容入口存在', (() => {
     /<button[^>]+data-career-entry aria-haspopup="dialog"/.test(HUB_HTML);
 })());
 check('CE-S 44px 热区规则保留（来信 + 生涯设置）',
-  /\.hall-letter-entry a\s*\{[^}]*min-height:\s*44px/.test(CSS) &&
+  /\.hall-letter-entry button\s*\{[^}]*min-height:\s*44px/.test(CSS) &&
   /\.hall-career-settings a\s*\{[^}]*min-height:\s*44px/.test(CSS) &&
   /\.hall-career-entry\s*\{[^}]*min-height:\s*44px/.test(CSS));
 check('CE-S reduced-motion 规则保留', CSS.indexOf('@media (prefers-reduced-motion: reduce)') >= 0);
@@ -207,7 +209,7 @@ class StubDocument {
       const attr = /^\[([^\]]+)\]$/.exec(selector);
       const key = attr ? attr[1] : selector;
       const child = new StubNode('div', attr ? { [key]: '' } : { class: key.replace(/^\./, '') });
-      if (key === 'data-hall-version') child.textContent = '0.24.1';
+      if (key === 'data-hall-version') child.textContent = '0.24.2';
       if (key === 'data-manage-note') child.textContent = '游玩记录和局内进度只保存在此浏览器内。';
       if (key === 'data-hall-grid') child.className = 'hall-grid';
       if (key === 'data-sort') {
@@ -226,7 +228,7 @@ class StubDocument {
     this.activeElement = null;
     // [data-letter-entry] > [data-letter-label]
     const letter = this.nodes.get('[data-letter-entry]');
-    const label = new StubNode('a', { 'data-letter-label': '' });
+    const label = new StubNode('button', { 'data-letter-label': '' });
     letter.appendChild(label);
     this.letterLabel = label;
     // [data-career-settings-entry] > [data-career-settings-label]
@@ -362,7 +364,7 @@ function makeArcade(prefs) {
     games,
     prefWrites,
     api: {
-      version: '0.24.1',
+      version: '0.24.2',
       GAMES: games,
       DIFFICULTY_NAMES: { 1: '轻松', 2: '适中', 3: '挑战', 4: '硬核' },
       Prefs: {
@@ -462,7 +464,7 @@ async function boot(prefs = {}, fixture = { hasDb: false }, options = {}) {
       return {
         hidden: doc.nodes.get('[data-letter-entry]').hidden,
         text: doc.letterLabel.textContent,
-        href: doc.letterLabel.getAttribute('href'),
+        tag: doc.letterLabel.tagName,
       };
     },
     career() {
@@ -555,7 +557,7 @@ async function run() {
     const h = await boot({}, { hasDb: true, state: { discovery: UNREAD_DISC } });
     check('CE-03 未读：来信小字可见', h.letter().hidden === false, h.letter());
     check('CE-03 未读：文案「旧港有一封来信」', h.letter().text === '旧港有一封来信', h.letter());
-    check('CE-03 未读：链接 ?careerLetter=1', h.letter().href === 'games/pendulum-tower.html?careerLetter=1', h.letter());
+    check('CE-03 未读：使用弹窗按钮', h.letter().tag === 'BUTTON', h.letter());
     check('CE-03 未读：不显示生涯设置入口', h.settings().hidden === true, h.settings());
     check('CE-03 未读：身份建立前不显示生涯内容入口', h.career().hidden === true, h.career());
     check('CE-03 未读：不写回偏好', h.arcade.prefWrites.length === 0, h.arcade.prefWrites);

@@ -53,7 +53,7 @@
       </button>
 
       <p class="hall-letter-entry" data-letter-entry hidden>
-        <a data-letter-label>旧港有一封来信</a>
+        <button type="button" data-letter-label aria-haspopup="dialog">旧港有一封来信</button>
       </p>
 
       <section class="hall-library" aria-labelledby="hall-library-title">
@@ -194,7 +194,7 @@
       <p class="hall-career-settings" data-career-settings-entry hidden>
         <a href="games/pendulum-tower.html?careerPanel=settings" data-career-settings-label aria-haspopup="dialog">生涯设置</a>
       </p>
-      <span>v<span data-hall-version>0.24.1</span></span>
+      <span>v<span data-hall-version>0.24.2</span></span>
     </footer>
 
     <dialog class="ac-dialog" data-install-dialog aria-labelledby="install-title">
@@ -1127,14 +1127,31 @@
         }
       });
 
-      /* 只读探针决定入口可见性。告示板在点击入口后按需加载。 */
+      /* 只读探针决定入口可见性，面板在点击后按需加载。 */
       const careerEntry = document.querySelector('[data-career-entry]');
       const careerEntryLabel = document.querySelector('[data-career-entry-label]');
       const letterEntry = document.querySelector('[data-letter-entry]');
+      const letterButton = letterEntry.querySelector('[data-letter-label]');
       const settingsEntry = document.querySelector('[data-career-settings-entry]');
       const settingsLabel = document.querySelector('[data-career-settings-label]');
       let hallReadGeneration = 0;
       let openingCareer = false;
+
+      function refreshAfterCareerPanelCloses(panelName) {
+        const panel = document.querySelector(`[data-career-panel="${panelName}"]`);
+        if (!panel || typeof MutationObserver !== 'function') return;
+        const observer = new MutationObserver(() => {
+          if (panel.isConnected) return;
+          observer.disconnect();
+          refreshHallViews().then(() => {
+            if (panelName === 'mailbox' && letterEntry.hidden) {
+              const fallback = !careerEntry.hidden ? careerEntry : !settingsEntry.hidden ? settingsLabel : null;
+              fallback?.focus({ preventScroll: true });
+            }
+          });
+        });
+        observer.observe(document.body, { childList: true, subtree: true });
+      }
 
       async function openHallCareerPanel(panel, trigger) {
         if (openingCareer) return;
@@ -1145,9 +1162,16 @@
           if (!window.ArcadeCareer?.openHubCareerPanel) {
             await new Promise((resolve, reject) => {
               const script = document.createElement('script');
+              const timer = setTimeout(() => {
+                script.onload = null;
+                script.onerror = null;
+                script.remove();
+                reject(new Error('Career bridge timeout'));
+              }, 8000);
               script.src = './career/bridge.js';
-              script.onload = resolve;
+              script.onload = () => { clearTimeout(timer); resolve(); };
               script.onerror = () => {
+                clearTimeout(timer);
                 script.remove();
                 reject(new Error('Career bridge unavailable'));
               };
@@ -1156,10 +1180,19 @@
             window.ArcadeCareer.onCareerDataChanged(refreshHallViews);
           }
           const result = await window.ArcadeCareer.openHubCareerPanel(panel);
-          if (panel === 'settings' && !result?.ok) throw new Error('Career settings unavailable');
-          await refreshHallViews();
+          if (panel !== 'town' && !result?.ok) {
+            if (panel === 'letter' && result?.reason === 'career-archived') {
+              A.showToast('旧港生涯已封存，请先在生涯设置里解冻。');
+            } else {
+              const label = { settings: '生涯设置', letter: '旧港来信' }[panel];
+              A.showToast(`暂时打不开${label}，请稍后重试。`);
+            }
+            return;
+          }
+          refreshAfterCareerPanelCloses(panel === 'letter' ? 'mailbox' : panel === 'settings' ? 'settings' : 'town');
         } catch (err) {
-          A.showToast(panel === 'settings' ? '暂时打不开生涯设置，请稍后重试。' : '暂时打不开旧港生涯，请稍后重试。');
+          const label = { settings: '生涯设置', letter: '旧港来信', town: '旧港生涯' }[panel];
+          A.showToast(`暂时打不开${label}，请稍后重试。`);
         } finally {
           openingCareer = false;
         }
@@ -1167,6 +1200,9 @@
 
       careerEntry.addEventListener('click', () => {
         if (!careerEntry.hidden) openHallCareerPanel('town', careerEntry);
+      });
+      letterButton.addEventListener('click', () => {
+        if (!letterEntry.hidden) openHallCareerPanel('letter', letterButton);
       });
       settingsLabel.addEventListener('click', (event) => {
         if (settingsEntry.hidden || event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -1176,6 +1212,7 @@
 
       async function refreshHallViews() {
         const generation = ++hallReadGeneration;
+        const letterHadFocus = document.activeElement === letterButton;
         const career = await Promise.resolve().then(() => window.ArcadeCareer?.db?.readHubEntry?.()).catch(() => null);
         if (generation !== hallReadGeneration) return;
         /* 封存时隐藏生涯内容入口，只保留页尾的二级设置入口。 */
@@ -1186,16 +1223,15 @@
         careerEntryLabel.textContent = '旧港生涯';
         const hasLetter = !!(career && !archived && (career.unreadLetter || career.followUpLetter));
         letterEntry.hidden = !hasLetter;
-        const letterLink = letterEntry.querySelector('[data-letter-label]');
-        letterLink.textContent = career?.unreadLetter ? '旧港有一封来信' : '继续旧港来信';
-        if (hasLetter) {
-          letterLink.href = 'games/pendulum-tower.html?careerLetter=1';
-        } else {
-          letterLink.removeAttribute('href');
-        }
+        letterButton.textContent = career?.unreadLetter ? '旧港有一封来信' : '继续旧港来信';
         settingsEntry.hidden = !(started || archived);
         settingsLabel.textContent = archived ? '生涯设置（已封存）' : '生涯设置';
         settingsLabel.href = 'games/pendulum-tower.html?careerPanel=settings';
+        if (generation !== hallReadGeneration) return;
+        if (letterHadFocus && !hasLetter) {
+          const fallback = !careerEntry.hidden ? careerEntry : !settingsEntry.hidden ? settingsLabel : null;
+          fallback?.focus({ preventScroll: true });
+        }
       }
 
       render();

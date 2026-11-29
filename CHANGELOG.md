@@ -4,6 +4,12 @@ StudioKit 门户本身没有独立的 semver；以下按仓库里程碑与工具
 
 > 说明：Arcade `0.11.2`–`0.14.0` 的条目于 2026-11-22 依据 [`apps/arcade/CHANGELOG.md`](apps/arcade/CHANGELOG.md) 补齐（本文件当时落后于工具版本），逐条数值与证据以工具 CHANGELOG 与对应 `DESIGN-*.md` 为准。
 
+## Arcade 0.24.2 — 2026-11-29（本地候选）
+
+- 首页「旧港有一封来信 / 继续旧港来信」直接在首页打开新版字条；读信、暂缓和续读不建立生涯身份或接单，关闭后恢复焦点与滚动。
+- 层塔来信改为由吊装验收组记录员自述，明确复写联身份与原件去向。
+- 版本链 0.24.2 / SW `studiokit-arcade-0.24.2-v1`；不新增存储 key / Schema，不改经典玩法。设计见 [`DESIGN-letter-home.md`](apps/arcade/DESIGN-letter-home.md)，验证见 [`INTEGRATION-0.24.2.md`](docs/arcade-life/INTEGRATION-0.24.2.md)。本地未发布，线上仍为 0.24.1。
+
 ## Arcade 0.24.1 — 2026-11-29（已双端发布）
 
 - 折光港底部与街机厅首页页尾原地打开生涯设置，恢复封存、解冻与完全重置入口；完全重置仍要求输入确认词且只清生涯数据。

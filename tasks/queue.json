@@ -2561,6 +2561,22 @@
         "自动检查失败不打扰用户，手动检查与离线行为不回归"
       ],
       "evidence": "旧代码实测新 SW 激活后重开首页横幅仍隐藏。PWA 更新 10/10，离线 18/18，静态校验与构建通过。本轮完整冒烟两次在贪吃蛇转向队列断言超时；同路径定向 5/5，未修改的 0.24.0 基线完整冒烟 119/119。真机未复测，本地未发布。"
+    },
+    {
+      "id": "T154",
+      "title": "Arcade 0.24.2 首页来信弹窗与层塔信身份修复",
+      "kind": "agent",
+      "status": "DONE",
+      "dependsOn": [],
+      "ownerAuthorizationRequired": false,
+      "acceptance": [
+        "首页未读和续读来信原地打开新版字条，不跳层塔；关闭、暂缓、Esc 后恢复焦点与滚动",
+        "层塔信明确吊装验收组记录员身份、复写联与原件去向",
+        "读信和暂缓不建立生涯身份或接单；封存、旧深链、加载失败与已入港回焦行为正确",
+        "版本链统一为 0.24.2 / SW studiokit-arcade-0.24.2-v1；不新增 key / store / schema，不改经典玩法",
+        "生涯流程、冒烟、PWA 更新/离线、叙事与静态门禁通过；文档和任务记录同步"
+      ],
+      "evidence": "生涯流程 621/621、冒烟 119/119、PWA 更新 11/11、离线 18/18；被动入口 71/71、信箱 56/56、叙事视角 30/30、叙事内容 628/628、首封信 5/5、版本基线 78/78、职业扩展 92/92；validate/build/check_readme_links/node --check/git diff --check 全过。独立复审无 Blocker/Major。证据见 docs/arcade-life/INTEGRATION-0.24.2.md。本地未发布，未 push；真机与 full UNVERIFIED。"
     }
   ]
 }

@@ -860,6 +860,8 @@ export async function cleanup(ctx) {}
 
 ### 20.8 错过来信后的回访入口（后续增补，向后兼容）
 
+> 0.24.2 起首页来信改为原地 `letter` 面板，当前入口以 §24 为准；以下 `?careerLetter=1` 规则保留给旧深链与历史兼容。
+
 - 首页仅在经典视图目录上方显示次级入口。它扩展既有只读事务，读取同一 `state` store 中 `key='discovery'` 行的 `value.clues` / `value.stage` / `value.portSeenAt`（即现有 `getDiscoverySnapshot` 的数据形状），不读取也不写入新对象库。至少一条真实已发现线索（`sourceGame` 有效）尚未打开时显示「旧港有一封来信」；没有未读、但至少一条已读且严格仍处于 `GLIMPSED`/`CURIOUS` 且 `portSeenAt` 为空时显示「继续旧港来信」。无真实线索、阶段已越过 `CURIOUS`、已经投递、IDB 不可用或读档异常时隐藏。读取不得打开数据库建新库、`onupgradeneeded` 必须中止、不得装载 bridge 或触发剧情。
 - 两类回访共用相对链接 `games/pendulum-tower.html?careerLetter=1`。在游戏页侧，`?careerLetter=1` 是显式点击后才生效的回访入口，不改变既有 `careerPanel` / `story` 查询路由；不切换首页视图、不自动投递、不自动开局、不创建生涯身份或续玩存档。
 - 游戏页 bridge 在 `?careerLetter=1` 下，待 ready 后以已加载的最新发现状态校验：优先选择未读线索；若无未读且严格未投递（阶段仍为 `GLIMPSED`/`CURIOUS` 且 `portSeenAt` 为空），则选择已发现且内容配置中真实存在的首条线索。随后调用现有 `openClue()`（未读时记录 `CLUE_OPENED`），打开原信件信箱，并沿用既有读信路径的 C0 同步与返回街机厅链接。无合格线索、阶段已越过 `CURIOUS` 或已经投递时静默。既有 `?careerPanel=*` 仍需生涯身份、`?story=1` 仍需 C0 旗标，均不受影响。
@@ -1056,3 +1058,9 @@ ArcadeCareer.setProfessionPaused({ professionId, paused })
 | 主 Agent | 分支/合并、版本号、SW、README/CHANGELOG、TASKS/queue、发布门禁 | 不覆盖 worker 未提交改动 |
 
 不同 worker 必须各用独立 worktree/分支；跨面改动通过主 Agent 以接口变更请求串行交接，不允许多人同时改同一共享文件或版本号。
+
+## 24. 首页来信弹窗（0.24.2）
+
+- 首页按现有数据库的来信状态显示「旧港有一封来信」或「继续旧港来信」。点击后按需加载 bridge，并调用 `openHubCareerPanel('letter')`。bridge 重读发现与封存状态，沿用 §21 的线索选择顺序，通过 `openClue()` 记录已读并打开新版字条。
+- 字条关闭或暂缓后，焦点回到首页的来信按钮；若最新状态已不该显示来信，则回落到仍可见的生涯内容 / 设置入口。接受邀请前只记录读信，接受邀请与接单仍为两个显式动作。已有 `?careerLetter=1` 地址也经同一读信入口打开对应字条。
+- 首页 bridge 注入与生涯样式请求有超时；首页 / 旧深链以 `requireNewUi` 严格门禁，新版组件与两份必需样式全部就绪后才写 `openedAt`，失败允许重试并显示提示。普通游戏页保留旧 UI 降级。封存状态返回明确原因，首页与旧深链都提示先解冻。

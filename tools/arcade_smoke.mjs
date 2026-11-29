@@ -46,8 +46,8 @@ async function main() {
     })()`);
     assert(home.cards >= 2, 'home cards=' + home.cards);
     assert(home.href.indexOf('apps/arcade') !== -1, 'arcade card not clickable: ' + JSON.stringify(home));
-    assert(home.version.indexOf('0.24.1') !== -1, 'arcade version missing on home card');
-    record('门户街机厅卡片可点击且版本 0.24.1', true);
+    assert(home.version.indexOf('0.24.2') !== -1, 'arcade version missing on home card');
+    record('门户街机厅卡片可点击且版本 0.24.2', true);
 
     /* ---------- GitHub Pages 项目子路径：shell 返回链接 ---------- */
     await cdp.navigate(base + '/studiokit/apps/arcade/games/star-raid.html');
@@ -68,10 +68,10 @@ async function main() {
       cards: document.querySelectorAll('.hall-card').length,
       runs: window.Arcade && Arcade.RunSave.count()
     })`);
-    assert(hallInfo.version === '0.24.1', 'version is ' + hallInfo.version);
+    assert(hallInfo.version === '0.24.2', 'version is ' + hallInfo.version);
     assert(hallInfo.games === 16, 'game count is ' + hallInfo.games);
     assert(hallInfo.cards === 16, 'card count is ' + hallInfo.cards);
-    record('中心页 16 款游戏与版本 0.24.1', true);
+    record('中心页 16 款游戏与版本 0.24.2', true);
 
     await cdp.evaluate(`(() => { const i = document.querySelector('[data-search]'); i.value = '雪铃'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
     await sleep(120);
@@ -2844,7 +2844,7 @@ async function main() {
       version: window.Arcade && Arcade.version,
       title: document.title
     })`);
-    assert(offlineHall.cards === 16 && offlineHall.version === '0.24.1', 'offline hall failed: ' + JSON.stringify(offlineHall));
+    assert(offlineHall.cards === 16 && offlineHall.version === '0.24.2', 'offline hall failed: ' + JSON.stringify(offlineHall));
     const offlineStatus = await cdp.evaluate(`(async () => {
       try {
         await Arcade.Offline.register();
@@ -2866,7 +2866,7 @@ async function main() {
       overlay: !!document.querySelector('[data-overlay]'),
       version: window.Arcade && window.Arcade.version
     })`);
-    assert(offlineGame.hasArcade && offlineGame.overlay && offlineGame.version === '0.24.1', 'offline game failed: ' + JSON.stringify(offlineGame));
+    assert(offlineGame.hasArcade && offlineGame.overlay && offlineGame.version === '0.24.2', 'offline game failed: ' + JSON.stringify(offlineGame));
     await cdp.navigate(base + '/apps/arcade/games/not-preloaded.html');
     const offlineMissing = await cdp.text('body');
     assert(offlineMissing && offlineMissing.includes('还没有预载'), 'offline missing page: ' + String(offlineMissing).slice(0, 120));
@@ -3163,7 +3163,7 @@ async function main() {
     assert(await cdp.evaluate(`location.href === ${JSON.stringify(careerHome)} && scrollY === ${homeScroll} && document.activeElement.matches('[data-career-entry]') && getComputedStyle(document.documentElement).overflowY !== 'hidden'`), 'closing town failed to restore the hall, focus or scrolling');
     record('街机厅首页直接打开告示板，钱包标题一致且独立滚动，关闭恢复首页焦点与滚动', true);
 
-    /* 未投递来信只驱动「继续上次」附近的小字，不切视图、不弹窗。 */
+    /* 未投递来信只在「继续上次」附近显示小字，不切视图、不自动弹窗。 */
     await cdp.evaluate(`new Promise((resolve, reject) => {
       const request = indexedDB.open('studiokit:arcade:career');
       request.onerror = () => reject(request.error);
@@ -3178,7 +3178,7 @@ async function main() {
     await cdp.navigate(base + '/apps/arcade/');
     await cdp.waitFor('document.querySelector("[data-letter-entry]")?.hidden === false');
     assert(await cdp.evaluate('document.querySelector("[data-letter-label]").textContent.trim() === "旧港有一封来信"'), 'unread letter hint text missing');
-    assert(await cdp.evaluate('document.querySelector("[data-letter-label]").getAttribute("href") === "games/pendulum-tower.html?careerLetter=1"'), 'unread letter hint href missing');
+    assert(await cdp.evaluate('document.querySelector("button[data-letter-label]")?.getAttribute("aria-haspopup") === "dialog"'), 'letter button should open a dialog');
     assert(await cdp.evaluate('document.querySelector("[data-classic-view]")?.hidden !== true && !document.querySelector("[data-career-panel]")'), 'letter hint changed home view or opened a panel');
     assert(await cdp.evaluate('!document.querySelector("[data-hall-modes]") && !document.querySelector("[data-career-view]") && !document.querySelector("[data-story-entry]")'), 'letter hint introduced a career CTA');
     assert(await cdp.evaluate('document.querySelector("[data-sort]").value') === 'name', 'letter hint overwrote classic sort');

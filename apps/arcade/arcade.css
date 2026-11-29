@@ -835,7 +835,19 @@ body.has-subhud .stage-box {
 .hall-fold[open] > summary::after { transform: rotate(225deg); margin-top: 3px; }
 .hall-fold[open] > summary { border-bottom: 1px solid var(--ac-line); border-end-start-radius: 0; border-end-end-radius: 0; }
 .hall-letter-entry { margin: 0 0 12px; font-size: 12px; }
-.hall-letter-entry a { display: inline-flex; align-items: center; min-height: 44px; max-width: 100%; color: var(--ac-muted); }
+.hall-letter-entry button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ac-muted);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
 /* 生涯身份建立后常驻的内容入口：比未投递来信更醒目，但不切换首页视图。 */
 .hall-career-entry {
   display: flex;

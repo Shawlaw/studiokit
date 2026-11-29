@@ -215,6 +215,7 @@
     narrativePromise: null,
     narrativeByProfessionId: Object.create(null),
     careerUiStyles: '',
+    careerUiStylesReady: false,
     careerUiStylesPromise: null,
     keyboardGuardInstalled: false,
     careerDataListeners: [],
@@ -582,17 +583,19 @@
     return new Promise(function (resolve) {
       var settled = false;
       var timer = null;
+      var script = null;
       function done(result) {
         if (settled) return;
         settled = true;
         if (timer) clearTimeout(timer);
+        if (result.ok !== true && script && script.parentNode) script.parentNode.removeChild(script);
         resolve(result);
       }
       timer = setTimeout(function () {
         done({ ok: false, reason: 'timeout' });
       }, LOAD_TIMEOUT_MS);
       try {
-        var script = DOC.createElement('script');
+        script = DOC.createElement('script');
         script.src = url;
         script.async = false;
         script.defer = false;
@@ -821,16 +824,30 @@
 
   function fetchText(url) {
     if (!url || typeof WINDOW.fetch !== 'function') return Promise.resolve({ ok: false, reason: 'fetch-unavailable' });
+    var controller = null;
     try {
-      return WINDOW.fetch(url, { cache: 'no-store', credentials: 'same-origin' }).then(function (response) {
+      if (typeof WINDOW.AbortController === 'function') controller = new WINDOW.AbortController();
+    } catch (err) {
+      controller = null;
+    }
+    var timer = setTimeout(function () {
+      try { if (controller) controller.abort(); } catch (err) { /* ignore */ }
+    }, FETCH_TIMEOUT_MS);
+    var options = { cache: 'no-store', credentials: 'same-origin' };
+    if (controller) options.signal = controller.signal;
+    return Promise.resolve()
+      .then(function () { return WINDOW.fetch(url, options); })
+      .then(function (response) {
         if (!response || !response.ok) return { ok: false, reason: 'http-' + (response ? response.status : 'unknown') };
         return response.text().then(function (text) { return { ok: true, text: String(text || '') }; });
-      }).catch(function (err) {
+      })
+      .catch(function (err) {
         return { ok: false, reason: 'fetch-error:' + (err && err.message ? err.message : 'unknown') };
+      })
+      .then(function (result) {
+        clearTimeout(timer);
+        return result;
       });
-    } catch (err) {
-      return Promise.resolve({ ok: false, reason: 'fetch-error:' + (err && err.message ? err.message : 'unknown') });
-    }
   }
 
   /**
@@ -911,6 +928,11 @@
       return null;
     });
     internal.lazyPending[name] = pending;
+    pending.then(function () {
+      if (internal.lazyPending[name] === pending && !readGlobal(def.global)) delete internal.lazyPending[name];
+    }, function () {
+      if (internal.lazyPending[name] === pending) delete internal.lazyPending[name];
+    });
     return pending;
   }
 
@@ -921,7 +943,11 @@
       return fetchText(url).catch(function () { return { ok: false }; });
     })).then(function (results) {
       var css = results.map(function (result) { return result && result.ok ? (result.text || '') : ''; }).join('\n');
+      internal.careerUiStylesReady = results.length === 2 && results.every(function (result) {
+        return !!(result && result.ok && typeof result.text === 'string' && result.text.trim());
+      });
       internal.careerUiStyles = css;
+      if (!internal.careerUiStylesReady) internal.careerUiStylesPromise = null;
       return css;
     });
     return internal.careerUiStylesPromise;
@@ -936,8 +962,8 @@
       ensureCareerUiStyles(),
     ]).then(function (values) {
       var components = values[0];
-      if (values[3] && components && typeof components.ensureStyles === 'function') components.ensureStyles(values[3]);
-      return { components: components || null, harbor: values[1] || null };
+      if (internal.careerUiStylesReady && values[3] && components && typeof components.ensureStyles === 'function') components.ensureStyles(values[3]);
+      return { components: components || null, harbor: values[1] || null, stylesReady: internal.careerUiStylesReady === true };
     }).catch(function () {
       return { components: null, harbor: null };
     });
@@ -5036,19 +5062,26 @@
     );
   }
 
-  function openClue(clueId) {
+  function openClue(clueId, options) {
     return Promise.resolve(safe(
       'open-clue',
       function () {
         if (typeof clueId !== 'string' || !clueId) return uiUnavailable('invalid-clue-id');
         if (isSilentTestOnly()) return uiUnavailable('test-silent');
+        var requireNewUi = isObject(options) && options.requireNewUi === true;
         var clue = findClue(clueId);
         if (!clue) return uiUnavailable('unknown-clue');
         warmLazyModules();
         var state = currentStateSnapshot();
         if (!isObject(state.clues) || !state.clues[clueId]) return uiUnavailable('not-discovered');
-        var marked = markClueOpened(clueId);
-        return Promise.resolve(marked).then(function (markResult) {
+        var prepareUi = requireNewUi ? Promise.all([ensureCareerUi(), ensureLazyModule('professionView')]).then(function (values) {
+          if (!values[0] || !values[0].components || !values[0].stylesReady) return uiUnavailable('ui-unavailable');
+          return null;
+        }) : Promise.resolve(null);
+        return prepareUi.then(function (prepareResult) {
+          if (prepareResult) return prepareResult;
+          return markClueOpened(clueId);
+        }).then(function (markResult) {
           if (!markResult || markResult.ok !== true) return markResult || uiUnavailable('not-discovered');
           var mailbox = readUi('mailbox');
           var surface = readUi('clueSurface');
@@ -5420,37 +5453,34 @@
     head.insertBefore(link, head.querySelector('.ac-career-close'));
   }
 
-  function openLetterFromHub() {
-    if (internal.careerArchived) return Promise.resolve({ ok: false, reason: 'career-archived' });
-    if (isSilentTestOnly() || !api.available) return Promise.resolve(null);
-    return waitReady(READY_TIMEOUT_MS).then(function () {
-      var state = currentStateSnapshot();
-      var records = isObject(state.clues) ? state.clues : {};
-      var ids = Object.keys(records).filter(function (id) {
-        return isObject(records[id]) && !!records[id].sourceGame && !!findClue(id);
-      });
-      if (!ids.length) return null;
-      var unread = ids.filter(function (id) { return !records[id].openedAt; });
-      var stage = state.stage;
-      var pendingDelivery = !state.portSeenAt && (stage === 'GLIMPSED' || stage === 'CURIOUS');
-      var clueId = null;
-      if (unread.length) {
-        clueId = typeof state.lastClueId === 'string' && unread.indexOf(state.lastClueId) >= 0
-          ? state.lastClueId
-          : (typeof state.firstClueId === 'string' && unread.indexOf(state.firstClueId) >= 0 ? state.firstClueId : unread[unread.length - 1]);
-      } else if (pendingDelivery) {
-        clueId = typeof state.firstClueId === 'string' && ids.indexOf(state.firstClueId) >= 0 ? state.firstClueId : ids[0];
-      }
-      if (!clueId) return null;
-      internal.hubPanel = true;
-      return openClue(clueId).then(function (result) {
-        if (!result || result.ok !== true) internal.hubPanel = false;
-        return result;
-      }).catch(function () {
-        internal.hubPanel = false;
-        return null;
-      });
-    }).catch(function () { return null; });
+  async function openLetterFromHub() {
+    if (!api.available || !internal.dbUsable) return uiUnavailable('hub-entry-unavailable');
+    /* 首页可长期保留在后台，点开时重读其他页面留下的最新线索。 */
+    await loadDiscoveryStateFromDb();
+    if (internal.careerArchived) return uiUnavailable('career-archived');
+    var state = currentStateSnapshot();
+    var records = isObject(state.clues) ? state.clues : {};
+    var ids = Object.keys(records).filter(function (id) {
+      return isObject(records[id]) && !!records[id].sourceGame && !!findClue(id);
+    });
+    var unread = ids.filter(function (id) { return !records[id].openedAt; });
+    var pendingDelivery = !state.portSeenAt && (state.stage === 'GLIMPSED' || state.stage === 'CURIOUS');
+    var clueId = null;
+    if (unread.length) {
+      clueId = unread.indexOf(state.lastClueId) >= 0 ? state.lastClueId
+        : unread.indexOf(state.firstClueId) >= 0 ? state.firstClueId : unread[unread.length - 1];
+    } else if (pendingDelivery) {
+      clueId = ids.indexOf(state.firstClueId) >= 0 ? state.firstClueId : ids[0];
+    }
+    if (!clueId) return uiUnavailable('not-discovered');
+    internal.hubPanel = true;
+    return openClue(clueId, { requireNewUi: true }).then(function (result) {
+      if (!result || result.ok !== true) internal.hubPanel = false;
+      return result;
+    }).catch(function (err) {
+      internal.hubPanel = false;
+      throw err;
+    });
   }
 
   function showHubEntryIssue(reason) {
@@ -5488,6 +5518,7 @@
 
   async function openHubCareerPanel(panel) {
     await readyPromise;
+    if (panel === 'letter') return openLetterFromHub();
     var db = api.db || readGlobal('db');
     if (panel === 'settings') {
       if (!api.available || !db) return;
@@ -5515,7 +5546,7 @@
       api.gameId = api.gameId || null;
       api.reason = api.available ? null : internal.reason || 'unavailable';
       resolveReady({ available: !!api.available, reason: api.available ? undefined : api.reason });
-      /* 中心页「旧港来信」回流入口：?story=1 时自动打开章节面板（仅真实 C0 后才有内容）。 */
+      /* 兼容已保存的生涯深链，章节仍按现有进度解锁。 */
       try {
         var route = readGlobal('router') && typeof readGlobal('router').careerEntryRequest === 'function'
           ? readGlobal('router').careerEntryRequest(WINDOW.location)
@@ -5527,7 +5558,11 @@
             Promise.resolve().then(function () { return openHubCareerPanel(route.panel); }).catch(function (err) { warnOnce('hub-career-panel', err); });
           }
         } else if (route && route.careerLetter) {
-          Promise.resolve().then(function () { return openLetterFromHub(); }).catch(function (err) { warnOnce('hub-career-letter', err); });
+          openHubCareerPanel('letter').then(function (result) {
+            if (!result || result.ok === true || result.reason === 'not-discovered') return;
+            if (result.reason === 'career-archived') announceToUser('生涯已封存。要读旧港来信，请先在生涯设置里解冻。');
+            else announceToUser('暂时打不开旧港来信，请稍后重试。');
+          }).catch(function (err) { warnOnce('hub-career-letter', err); });
         } else if (route && route.story) {
           if (internal.careerArchived) announceToUser('生涯已封存。要读旧港来信，请先在生涯设置里解冻。');
           else Promise.resolve().then(function () { return openCampaign(); }).catch(function () {});

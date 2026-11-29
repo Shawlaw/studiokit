@@ -373,6 +373,13 @@ Owner 在 iPhone 主屏 PWA（Cloudflare Pages）复测 0.13.2：星海/2048/俄
 - [x] 双端发布：提交 `b3a8c7e`；Actions run `45007754972` 四 job 全绿；`tools/verify_deploy.py` **41/41** 双端一致；线上实测 CF 无后缀 URL `currentGame=block-drop`、游玩 1.6s 记到 1606ms，诊断页 iframe「计时正常」
 - [ ] 真机复验：iOS 主屏 PWA 更新后「计时自检」应显示计时正常，累计/积分记录时长不再为 0（UNVERIFIED）
 
+## Arcade 0.24.2 候选（2026-11-29，本地未发布）
+
+- [x] 首页「旧港有一封来信 / 继续旧港来信」直接弹出新版字条，关闭或暂缓后回到原入口与滚动位置。
+- [x] 层塔来信明确由吊装验收组记录员留言，玩家持有复写联并需核对原件。
+- [x] 版本链 0.24.2 / SW `studiokit-arcade-0.24.2-v1`；不新增 key / store / schema，不改经典玩法。设计与回滚见 `apps/arcade/DESIGN-letter-home.md`，验证见 `docs/arcade-life/INTEGRATION-0.24.2.md`。
+- [ ] 双端发布与真机复验：未获 `PUBLISH_TO_MAIN`，未推送、未部署；真人和真机 UNVERIFIED。
+
 ## Arcade 0.24.1 发布批次（2026-11-29，已双端发布）
 
 - [x] 在已发布 0.24.0 上恢复折光港与首页的生涯设置入口，沿用封存 / 解冻 / 完全重置 API。
