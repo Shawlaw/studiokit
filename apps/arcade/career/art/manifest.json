@@ -1,0 +1,151 @@
+[
+  {
+    "file": "assets/c0.svg",
+    "kind": "scene",
+    "condition": "c0",
+    "label": "初抵旧港"
+  },
+  {
+    "file": "assets/c1.svg",
+    "kind": "scene",
+    "condition": "c1",
+    "label": "港口日常"
+  },
+  {
+    "file": "assets/c2.svg",
+    "kind": "scene",
+    "condition": "c2",
+    "label": "旧记录"
+  },
+  {
+    "file": "assets/c3.svg",
+    "kind": "scene",
+    "condition": "c3",
+    "label": "月影的时间差"
+  },
+  {
+    "file": "assets/c4.svg",
+    "kind": "scene",
+    "condition": "c4",
+    "label": "城市停摆"
+  },
+  {
+    "file": "assets/c5.svg",
+    "kind": "scene",
+    "condition": "c5",
+    "label": "复电后的星塔"
+  },
+  {
+    "file": "assets/end-combat.svg",
+    "kind": "scene",
+    "condition": "end-combat",
+    "label": "人工巡防"
+  },
+  {
+    "file": "assets/end-research.svg",
+    "kind": "scene",
+    "condition": "end-research",
+    "label": "第二次开港"
+  },
+  {
+    "file": "assets/end-rescue.svg",
+    "kind": "scene",
+    "condition": "end-rescue",
+    "label": "归途"
+  },
+  {
+    "file": "assets/portrait-ali.svg",
+    "kind": "portrait",
+    "label": "阿砾"
+  },
+  {
+    "file": "assets/portrait-lixu.svg",
+    "kind": "portrait",
+    "label": "黎序"
+  },
+  {
+    "file": "assets/portrait-e7.svg",
+    "kind": "portrait",
+    "label": "E-7 留存记录"
+  },
+  {
+    "file": "assets/icon-memory-flip.svg",
+    "kind": "profession-icon",
+    "gameId": "memory-flip"
+  },
+  {
+    "file": "assets/icon-merge-2048.svg",
+    "kind": "profession-icon",
+    "gameId": "merge-2048"
+  },
+  {
+    "file": "assets/icon-blackjack.svg",
+    "kind": "profession-icon",
+    "gameId": "blackjack"
+  },
+  {
+    "file": "assets/icon-gomoku.svg",
+    "kind": "profession-icon",
+    "gameId": "gomoku"
+  },
+  {
+    "file": "assets/icon-solitaire.svg",
+    "kind": "profession-icon",
+    "gameId": "solitaire"
+  },
+  {
+    "file": "assets/icon-snowbells.svg",
+    "kind": "profession-icon",
+    "gameId": "snowbells"
+  },
+  {
+    "file": "assets/icon-brick-breaker.svg",
+    "kind": "profession-icon",
+    "gameId": "brick-breaker"
+  },
+  {
+    "file": "assets/icon-gravity-flip.svg",
+    "kind": "profession-icon",
+    "gameId": "gravity-flip"
+  },
+  {
+    "file": "assets/icon-snake-run.svg",
+    "kind": "profession-icon",
+    "gameId": "snake-run"
+  },
+  {
+    "file": "assets/icon-mole-whack.svg",
+    "kind": "profession-icon",
+    "gameId": "mole-whack"
+  },
+  {
+    "file": "assets/icon-block-drop.svg",
+    "kind": "profession-icon",
+    "gameId": "block-drop"
+  },
+  {
+    "file": "assets/icon-star-raid.svg",
+    "kind": "profession-icon",
+    "gameId": "star-raid"
+  },
+  {
+    "file": "assets/icon-road-rush.svg",
+    "kind": "profession-icon",
+    "gameId": "road-rush"
+  },
+  {
+    "file": "assets/icon-shadow-leap.svg",
+    "kind": "profession-icon",
+    "gameId": "shadow-leap"
+  },
+  {
+    "file": "assets/icon-pendulum-tower.svg",
+    "kind": "profession-icon",
+    "gameId": "pendulum-tower"
+  },
+  {
+    "file": "assets/icon-gold-miner.svg",
+    "kind": "profession-icon",
+    "gameId": "gold-miner"
+  }
+]

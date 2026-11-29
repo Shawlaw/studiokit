@@ -17,6 +17,7 @@
  * - 0.24.1 生涯设置、弹窗统一与 PWA 自动更新提示：缓存键 studiokit-arcade-0.24.1-v1。
  * - 0.24.2 首页来信弹窗与层塔信文案：缓存键 studiokit-arcade-0.24.2-v1，
  *   沿用只继承预载清单并重新取当前页面字节的策略。
+ * - 0.25.0 正式主线剧本、96 委托文案、16 职业引入与本地 SVG：缓存键 studiokit-arcade-0.25.0-v1。
  * - 0.24.6 恢复稳定性：加载门、旧档迁移与结构化错误文案：缓存键 studiokit-arcade-0.24.6-v1。
  * - 0.24.5 主线行动判别联合、真实章节规划与终局路线：缓存键 studiokit-arcade-0.24.5-v1。
  * - 0.24.4 统一行动意图/resolver、按职业首次引入与邀请返回上下文：缓存键 studiokit-arcade-0.24.4-v1。
@@ -25,7 +26,7 @@
  *   页面通过 arcade-sw-version 查询当前 SW 版本；不再让已安装 PWA 静默停留在旧版本。
  * - 不使用任何远程资源、分析或第三方 API（AGENTS.md 约束 4）。
  */
-const VERSION = '0.24.6';
+const VERSION = '0.25.0';
 const CACHE_PREFIX = 'studiokit-arcade-';
 const CACHE_NAME = `${CACHE_PREFIX}${VERSION}-v1`;
 /* 预载迁移见 carryPreloadedGames()：继承旧缓存的游戏清单，重新联网取当前版本页面。 */
@@ -62,6 +63,8 @@ const CORE_PATHS = [
   './career/error-codes.js',
   './career/loader-gate.js',
   './career/migration.js',
+  './career/story-scenes.js',
+  './career/story-continuity.js',
   './career/star-combat-config.js',
   './career/rental.js',
   './career/alternatives.js',
@@ -114,6 +117,42 @@ const CORE_PATHS = [
   './career/content/npc.json',
   /* 0.24：主线替代/交汇/经历白名单的唯一运行时内容，离线也要可回读。 */
   './career/content/world-narrative.json',
+  './career/content/story-campaign.json',
+  './career/content/story-continuity.json',
+  './career/content/story-professions-1.json',
+  './career/content/story-professions-2.json',
+  './career/content/story-professions-3.json',
+  './career/content/story-professions-4.json',
+  './career/art/manifest.json',
+  './career/art/tokens.css',
+  './career/art/assets/c0.svg',
+  './career/art/assets/c1.svg',
+  './career/art/assets/c2.svg',
+  './career/art/assets/c3.svg',
+  './career/art/assets/c4.svg',
+  './career/art/assets/c5.svg',
+  './career/art/assets/end-combat.svg',
+  './career/art/assets/end-rescue.svg',
+  './career/art/assets/end-research.svg',
+  './career/art/assets/icon-blackjack.svg',
+  './career/art/assets/icon-block-drop.svg',
+  './career/art/assets/icon-brick-breaker.svg',
+  './career/art/assets/icon-gold-miner.svg',
+  './career/art/assets/icon-gomoku.svg',
+  './career/art/assets/icon-gravity-flip.svg',
+  './career/art/assets/icon-memory-flip.svg',
+  './career/art/assets/icon-merge-2048.svg',
+  './career/art/assets/icon-mole-whack.svg',
+  './career/art/assets/icon-pendulum-tower.svg',
+  './career/art/assets/icon-road-rush.svg',
+  './career/art/assets/icon-shadow-leap.svg',
+  './career/art/assets/icon-snake-run.svg',
+  './career/art/assets/icon-snowbells.svg',
+  './career/art/assets/icon-solitaire.svg',
+  './career/art/assets/icon-star-raid.svg',
+  './career/art/assets/portrait-ali.svg',
+  './career/art/assets/portrait-e7.svg',
+  './career/art/assets/portrait-lixu.svg',
   './challenge/shadow-leap.js',
   './challenge/snowbells.js',
   './challenge/star-raid.js',

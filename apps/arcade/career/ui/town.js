@@ -1429,6 +1429,52 @@
     }
   }
 
+  function portStorySceneNode(scene, context) {
+    if (!isObject(scene) || !Array.isArray(scene.paragraphs) || !scene.paragraphs.length) return null;
+    const doc = docOfPort();
+    const section = doc.createElement('section');
+    section.className = 'ac-career-ui__chapter';
+    section.setAttribute('data-scene-id', cleanText(scene.sceneId));
+    const assetKey = cleanText(scene.assetKey);
+    if (/^[a-z0-9-]+$/.test(assetKey)) {
+      const image = doc.createElement('img');
+      image.className = 'ac-career-ui__scene';
+      const careerDir = cleanText(context && context.careerDir);
+      let assetUrl;
+      if (/^https?:\/\//i.test(careerDir)) {
+        assetUrl = careerDir.replace(/\/?$/, '/') + 'art/assets/' + assetKey + '.svg';
+      } else {
+        const win = portRootWindow();
+        const fallbackBase = win && /\/games\//.test(String(win.location && win.location.pathname)) ? '../' : './';
+        const base = cleanText(context && context.base) || fallbackBase;
+        assetUrl = base.replace(/\/?$/, '/') + 'career/art/assets/' + assetKey + '.svg';
+      }
+      image.src = assetUrl;
+      image.alt = '';
+      section.appendChild(image);
+    }
+    scene.paragraphs.forEach((paragraph, index) => {
+      const speaker = Array.isArray(scene.speaker) ? scene.speaker[index] : scene.speaker;
+      if (cleanText(speaker)) {
+        const name = doc.createElement('p');
+        name.className = 'ac-career-ui__chapter-speaker';
+        name.textContent = cleanText(speaker);
+        section.appendChild(name);
+      }
+      const body = doc.createElement('p');
+      body.className = 'ac-career-ui__chapter-paragraphs';
+      body.textContent = cleanText(paragraph);
+      section.appendChild(body);
+    });
+    if (cleanText(scene.routeText)) {
+      const route = doc.createElement('p');
+      route.className = 'ac-career-ui__chapter-paragraphs';
+      route.textContent = cleanText(scene.routeText);
+      section.appendChild(route);
+    }
+    return section;
+  }
+
   function portContentNode(context, state, view, components) {
     const phase = state.phase;
     const stack = docOfPort();
@@ -1494,6 +1540,8 @@
       action.setAttribute('data-port-continuation', id);
       content.appendChild(action);
     });
+    const sceneNode = portStorySceneNode(story.scene, context);
+    if (sceneNode) content.appendChild(sceneNode);
     const storyCard = components.StoryCard(portStoryProps(context, view, continuations, status));
     if (isObject(story.actionIntent) && typeof storyCard.setAttribute === 'function') {
       storyCard.setAttribute('data-action-intent', cleanText(story.actionIntent.kind));

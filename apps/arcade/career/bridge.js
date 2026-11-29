@@ -116,6 +116,8 @@
     { file: 'error-codes.js', global: 'errorCodes', required: false },
     { file: 'loader-gate.js', global: 'loaderGate', required: false },
     { file: 'migration.js', global: 'migration', required: false },
+    { file: 'story-scenes.js', global: 'storyScenes', required: false, lazy: true },
+    { file: 'story-continuity.js', global: 'storyContinuity', required: false, lazy: true },
     { file: 'ui/clue-surface.js', global: 'ui.clueSurface', required: false },
     { file: 'ui/mailbox.js', global: 'ui.mailbox', required: false },
     { file: 'ui/settings.js', global: 'ui.settings', required: false },
@@ -644,6 +646,8 @@
     errorCodes: { file: 'error-codes.js', global: 'errorCodes' },
     loaderGate: { file: 'loader-gate.js', global: 'loaderGate' },
     migration: { file: 'migration.js', global: 'migration' },
+    storyScenes: { file: 'story-scenes.js', global: 'storyScenes' },
+    storyContinuity: { file: 'story-continuity.js', global: 'storyContinuity' },
     components: { file: 'ui/components.js', global: 'ui.components' },
     harbor: { file: 'ui/harbor.js', global: 'ui.harbor' },
     invitation: { file: 'ui/invitation.js', global: 'ui.invitation' },
@@ -937,7 +941,8 @@
           if (def.global === 'professionView') internal.professionViewLoaded = true;
           configureCareerModules();
         } else if (def.global === 'nextAction' || def.global === 'errorCodes'
-          || def.global === 'loaderGate' || def.global === 'migration') {
+          || def.global === 'loaderGate' || def.global === 'migration'
+          || def.global === 'storyScenes' || def.global === 'storyContinuity') {
           api[def.global] = mod;
         } else if (def.global.indexOf('ui.') === 0) syncUiRefs();
         return mod;
@@ -1123,6 +1128,16 @@
       one('ending-rescue.json', 'endingRescueContent', function (data) {
         return data && data.approach ? data : null;
       }),
+      one('story-campaign.json', 'storyCampaignContent', function (data) {
+        return data && Array.isArray(data.scenes) ? data : null;
+      }),
+      one('story-continuity.json', 'storyContinuityContent', function (data) {
+        return data && Array.isArray(data.crossovers) && isObject(data.states) ? data : null;
+      }),
+      one('story-professions-1.json', 'storyCopy1', function (data) { return data && isObject(data.professions) ? data : null; }),
+      one('story-professions-2.json', 'storyCopy2', function (data) { return data && isObject(data.professions) ? data : null; }),
+      one('story-professions-3.json', 'storyCopy3', function (data) { return data && isObject(data.professions) ? data : null; }),
+      one('story-professions-4.json', 'storyCopy4', function (data) { return data && isObject(data.professions) ? data : null; }),
     ]).then(function () {
       internal.chapterFiles = {
         C0: internal.c00 || null,
@@ -1133,6 +1148,12 @@
         C5: internal.c05 || null,
       };
       if (internal.itemsContent) api.items = clone(internal.itemsContent);
+      internal.storyCopy = { professions: {}, commissions: {} };
+      [internal.storyCopy1, internal.storyCopy2, internal.storyCopy3, internal.storyCopy4].forEach(function (part) {
+        if (!part) return;
+        Object.keys(part.professions || {}).forEach(function (key) { internal.storyCopy.professions[key] = part.professions[key]; });
+        Object.keys(part.commissions || {}).forEach(function (key) { internal.storyCopy.commissions[key] = part.commissions[key]; });
+      });
       internal.careerContentLoaded = true;
       if (commissionModule()) configureCommissionContent();
       configureCareerModules();
@@ -3456,6 +3477,56 @@
     });
   }
 
+  /** 0.25：加性附上正式 scene 与文案副本；只读取真实事实，阅读游标不写业务状态。 */
+  function attachStoryScene(projection, facts) {
+    if (!projection || !isObject(projection.story)) return projection;
+    var state = currentStateSnapshot();
+    var accepted = [];
+    var rows = state && isObject(state.professionProgress) ? state.professionProgress : {};
+    Object.keys(rows).forEach(function (id) {
+      var row = isObject(rows[id]) ? rows[id] : null;
+      if (row && ['accepted', 'developed', 'completed'].indexOf(row.state) >= 0) accepted.push(id);
+    });
+    var flags = [];
+    try {
+      var evidence = readGlobal('storyEvidence');
+      var campaign = readGlobal('campaign');
+      var careerId = facts && isObject(facts.context) ? facts.context.careerId : null;
+      var snapshotInput = { careerId: careerId, quests: facts.context.quests || [], claims: facts.context.claims || [], wallet: facts.context.wallet || null, profile: facts.context.profile || null };
+      if (evidence && typeof evidence.storyFlags === 'function') {
+        var derived = evidence.storyFlags(snapshotInput);
+        if (derived && derived.ok === true && Array.isArray(derived.allFlags)) flags = derived.allFlags.slice();
+      }
+      if (campaign && typeof campaign.state === 'function') {
+        var camp = campaign.state(snapshotInput);
+        if (camp && camp.ok === true && Array.isArray(camp.flags)) {
+          camp.flags.forEach(function (flag) { if (flags.indexOf(flag) < 0) flags.push(flag); });
+        }
+      }
+    } catch (err) { warnOnce('story-scene-facts', err); }
+    projection.story.copy = clone(internal.storyCopy || { professions: {}, commissions: {} });
+    var storyModule = readGlobal('storyScenes');
+    if (!storyModule || typeof storyModule.select !== 'function' || !internal.storyCampaignContent) return projection;
+    var cursorRow = state && isObject(state.narrativeCursor) ? state.narrativeCursor : {};
+    var scene = storyModule.select({
+      content: internal.storyCampaignContent,
+      facts: {
+        'discovery.triggered': !!(state && isObject(state.clues) && Object.keys(state.clues).length),
+        'C0.port_seen': !!(state && state.portSeenAt),
+        'profession.accepted': accepted.length > 0,
+        committedFlags: flags,
+      },
+      cursor: {
+        sceneId: cursorRow.storySceneId || null,
+        readSceneIds: Array.isArray(cursorRow.storyReadSceneIds) ? cursorRow.storyReadSceneIds : [],
+      },
+      chapterPlan: readGlobal('routePlanner') || null,
+      endingRoute: readGlobal('ending') || null,
+    });
+    if (scene && scene.sceneId) projection.story.scene = scene;
+    return projection;
+  }
+
   /** 只读投影；模块不可用时返回 null，不编造投影、不创建身份。 */
   function careerView(context) {
     return waitReady(READY_TIMEOUT_MS).then(function () {
@@ -3464,6 +3535,7 @@
         ensureLazyModule('actionIntent'),
         ensureLazyModule('actionResolver'),
         ensureLazyModule('nextAction'),
+        ensureLazyModule('storyScenes'),
       ]);
     }).then(function (modules) {
       var view = modules[0];
@@ -3492,6 +3564,7 @@
               intent: intentModule,
               resolver: resolverModule,
             }).then(function (attached) {
+              attachStoryScene(attached, facts);
               return attachWorldNarrative(attached, surface, facts);
             });
           });
@@ -4734,6 +4807,8 @@
       invitationForClue: function (clueId) { return invitationForClue(clueId, true); },
       openInvitation: openInvitation,
       onReturnTo: returnFromInvitation,
+      storyContinuity: readGlobal('storyContinuity') || null,
+      storyCopy: internal.storyCopy || null,
       errorCodes: readGlobal('errorCodes') || null,
       loaderGate: readGlobal('loaderGate') || null,
       migration: readGlobal('migration') || null,
