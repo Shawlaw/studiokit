@@ -1017,6 +1017,17 @@
     return out;
   }
 
+  function playerErrorText(context, code, fallback) {
+    const mod = context && context.errorCodes;
+    if (mod && typeof mod.explain === 'function') {
+      try {
+        const explained = mod.explain(code, { surface: 'work', commissionId: null });
+        if (explained && typeof explained.text === 'string' && explained.text) return explained.text;
+      } catch (err) { /* 文案降级不改变业务返回 */ }
+    }
+    return fallback;
+  }
+
   async function startPortCommission(context, commissionId, { continuing = false, status } = {}) {
     const id = idText(commissionId);
     const commission = commissionOf(context);
@@ -1034,9 +1045,9 @@
     } catch (err) { /* Show the same retry message if navigation fails. */ }
     if (status) {
       status.hidden = false;
-      status.textContent = continuing
+      status.textContent = playerErrorText(context, continuing ? 'ticket-mismatch' : 'unknown', continuing
         ? '这张单现在无法继续。请重新打开告示板，查看它是否已经结算。'
-        : '这张单暂时接不了，请稍后再试。';
+        : '这张单暂时接不了，请稍后再试。');
     }
     return result?.ok === false ? result : { ok: false };
   }

@@ -32,12 +32,12 @@
 
 ## 工具一览
 
-以下三个工具的注册表状态为 `available`；Rounded Image 仅为规划项，**尚未实现**。Arcade 当前版本为 **0.24.5**（本地发布候选，未发布；SW `studiokit-arcade-0.24.5-v1`）。线上最近发布仍为 0.24.3。0.24.5 统一主线行动判别联合、真实章节规划与终局路线，并收紧公开起源披露；设计见 [`DESIGN-0.24.5.md`](apps/arcade/DESIGN-0.24.5.md)，验证见 [`INTEGRATION-0.24.5.md`](docs/arcade-life/INTEGRATION-0.24.5.md)。
+以下三个工具的注册表状态为 `available`；Rounded Image 仅为规划项，**尚未实现**。Arcade 当前版本为 **0.24.6**（本地发布候选，未发布；SW `studiokit-arcade-0.24.6-v1`）。线上最近发布仍为 0.24.3。0.24.6 加入纯加载门、旧档迁移计划与结构化错误文案；设计见 [`DESIGN-0.24.6.md`](apps/arcade/DESIGN-0.24.6.md)，验证见 [`INTEGRATION-0.24.6.md`](docs/arcade-life/INTEGRATION-0.24.6.md)。
 
 | 工具 | 版本 | 状态 | 入口 | 一句话说明 |
 | --- | --- | --- | --- | --- |
 | ◎ **Badge Studio** | `2.2.1` | `available` | [`apps/badge-studio/`](apps/badge-studio/) | 同心圆徽章工作台：弧形文字排版、多方案并排对比、透明 PNG / SVG 导出 |
-| 🕹 **街机厅 Arcade** | `0.24.5`（本地候选） | `available` | [`apps/arcade/`](apps/arcade/) | 16 款竖屏小游戏，支持全屏、暂停、本地续玩、分享与离线预载；本轮统一主线行动与终局路线 |
+| 🕹 **街机厅 Arcade** | `0.24.6`（本地候选） | `available` | [`apps/arcade/`](apps/arcade/) | 16 款竖屏小游戏，支持全屏、暂停、本地续玩、分享与离线预载；本轮补齐恢复与错误反馈 |
 | 🍽 **Venue Compare** | `0.2.0` | `available` | [`apps/restaurant-compare/`](apps/restaurant-compare/) | 餐厅考察对比：地图标注 + 横向对比表 + 外部链接备注，导出可转发的独立 HTML |
 | ▧ **Rounded Image** | — | `planned` | — | 预留给图片圆角工具，原始规格待恢复或重新定义；**当前没有实现** |
 

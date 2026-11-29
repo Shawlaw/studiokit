@@ -112,6 +112,10 @@
     { file: 'action-intent.js', global: 'actionIntent', required: false, lazy: true },
     { file: 'action-resolver.js', global: 'actionResolver', required: false, lazy: true },
     { file: 'next-action.js', global: 'nextAction', required: false, lazy: true },
+    /* 0.24.6 恢复稳定性：错误文案为启动期纯模块；加载门与迁移为按需纯模块。 */
+    { file: 'error-codes.js', global: 'errorCodes', required: false },
+    { file: 'loader-gate.js', global: 'loaderGate', required: false, lazy: true },
+    { file: 'migration.js', global: 'migration', required: false, lazy: true },
     { file: 'ui/clue-surface.js', global: 'ui.clueSurface', required: false },
     { file: 'ui/mailbox.js', global: 'ui.mailbox', required: false },
     { file: 'ui/settings.js', global: 'ui.settings', required: false },
@@ -637,6 +641,9 @@
     actionIntent: { file: 'action-intent.js', global: 'actionIntent' },
     actionResolver: { file: 'action-resolver.js', global: 'actionResolver' },
     nextAction: { file: 'next-action.js', global: 'nextAction' },
+    errorCodes: { file: 'error-codes.js', global: 'errorCodes' },
+    loaderGate: { file: 'loader-gate.js', global: 'loaderGate' },
+    migration: { file: 'migration.js', global: 'migration' },
     components: { file: 'ui/components.js', global: 'ui.components' },
     harbor: { file: 'ui/harbor.js', global: 'ui.harbor' },
     invitation: { file: 'ui/invitation.js', global: 'ui.invitation' },
@@ -929,8 +936,9 @@
           api[def.global] = def.global === 'worldNarrative' ? worldNarrativeFacade(mod) : mod;
           if (def.global === 'professionView') internal.professionViewLoaded = true;
           configureCareerModules();
-        } else if (def.global === 'nextAction') {
-          api.nextAction = mod;
+        } else if (def.global === 'nextAction' || def.global === 'errorCodes'
+          || def.global === 'loaderGate' || def.global === 'migration') {
+          api[def.global] = mod;
         } else if (def.global.indexOf('ui.') === 0) syncUiRefs();
         return mod;
       }
@@ -4389,7 +4397,19 @@
 
   /* UI 未加载/静默时的统一结构化返回（lead 冻结：openMailbox/openClue/openSettings）。 */
   function uiUnavailable(reason) {
-    return { ok: false, reason: reason || 'ui-unavailable' };
+    var code = reason || 'ui-unavailable';
+    var result = { ok: false, reason: code };
+    var mod = readGlobal('errorCodes');
+    if (mod && typeof mod.explain === 'function') {
+      try {
+        var mapped = mod.explain(code, { surface: 'panel', offline: !!(WINDOW && WINDOW.navigator && WINDOW.navigator.onLine === false) });
+        if (mapped && typeof mapped.text === 'string' && mapped.text) {
+          result.message = mapped.text;
+          result.recovery = mapped.recovery || null;
+        }
+      } catch (err) { /* 文案降级不影响结构化 reason */ }
+    }
+    return result;
   }
 
   function reducedMotionPreferred() {
@@ -4714,6 +4734,9 @@
       invitationForClue: function (clueId) { return invitationForClue(clueId, true); },
       openInvitation: openInvitation,
       onReturnTo: returnFromInvitation,
+      errorCodes: readGlobal('errorCodes') || null,
+      loaderGate: readGlobal('loaderGate') || null,
+      migration: readGlobal('migration') || null,
       onCareerDataChanged: onCareerDataChanged,
       invalidateCareerData: invalidateCareerData,
       uiComponents: readUi('components'),
@@ -5031,6 +5054,9 @@
 
   function openCareerUi(name, extra) {
     if (isSilentTestOnly()) return uiUnavailable('test-silent');
+    var loader = readGlobal('loaderGate');
+    var loaderKey = 'career-ui:' + name;
+    var loaderAttempt = loader && typeof loader.begin === 'function' ? loader.begin(loaderKey, Date.now()) : null;
     var route = readGlobal('router') && typeof readGlobal('router').careerEntryRequest === 'function'
       ? readGlobal('router').careerEntryRequest(inlineLocation())
       : { professionId: '', commissionId: '' };
@@ -5168,6 +5194,16 @@
       if (name === 'mailbox') syncCampaignFlags(true);
       else if (name === 'town') syncCampaignFlags(false);
       return result;
+    }).then(function (result) {
+      if (loader && typeof loader.success === 'function' && loaderAttempt && loaderAttempt.state === 'loading') {
+        try { loader.success(loaderKey, { ok: result && result.ok !== false }, { now: Date.now(), attempt: loaderAttempt.attempt }); } catch (err) { /* gate is diagnostic */ }
+      }
+      return result;
+    }, function (err) {
+      if (loader && typeof loader.failure === 'function' && loaderAttempt && loaderAttempt.state === 'loading') {
+        try { loader.failure(loaderKey, 'catalog-unavailable', { now: Date.now(), attempt: loaderAttempt.attempt }); } catch (ignore) { /* gate is diagnostic */ }
+      }
+      return uiUnavailable('ui-error');
     });
   }
 
@@ -6015,6 +6051,25 @@
         };
         return modules[0].resolve(options);
       });
+    };
+    /* 0.24.6 恢复稳定门面：只暴露只读状态/纯迁移，不替代 DB 事务。 */
+    api.retryCareerUi = function (name) {
+      var loader = readGlobal('loaderGate');
+      if (!loader || typeof loader.retry !== 'function') return { state: 'idle', reason: 'loader-unavailable' };
+      return loader.retry('career-ui:' + name, Date.now());
+    };
+    api.loaderStatus = function (name) {
+      var loader = readGlobal('loaderGate');
+      if (!loader || typeof loader.status !== 'function') return { state: 'idle' };
+      return loader.status('career-ui:' + name);
+    };
+    api.planCareerMigration = function (snapshot) {
+      var mod = readGlobal('migration');
+      return mod && typeof mod.plan === 'function' ? mod.plan(snapshot) : { writes: [], preserved: [], reasons: ['migration-unavailable'] };
+    };
+    api.applyCareerMigration = function (snapshot, plan) {
+      var mod = readGlobal('migration');
+      return mod && typeof mod.apply === 'function' ? mod.apply(snapshot, plan) : snapshot;
     };
     api.commissionRun = null;
     api.items = null;
