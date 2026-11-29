@@ -1,6 +1,6 @@
 # 街机厅 Arcade
 
-**版本 `0.24.3` / SW `studiokit-arcade-0.24.3-v1`（2026-11-29 已双端发布，main `96feb10`，[Actions `46251386590`](https://github.com/Shawlaw/studiokit/actions/runs/46251386590) 全绿，双端 113/113 一致）**｜上一版 0.24.2 已双端发布（main `f8a5b7c`，Actions `46227833278`，双端 112/112 一致）。本轮修复层塔生涯首单与关页后续单、首页续读 / 生涯双入口、层塔 / 黄金矿工 / 影跃 / 雪铃 / 2048 经典主动收工、2048 / 星海生涯提交，以及星海主动返航；黄金矿工晋级按钮移出画布，暂停与结算按钮间距统一为 8px。不新增 key / store / schema，不改经典玩法数值。设计见 [`DESIGN-voluntary-end.md`](DESIGN-voluntary-end.md)，验证见 [`INTEGRATION-0.24.3.md`](../../docs/arcade-life/INTEGRATION-0.24.3.md)；累计功能见 [`DESIGN-0.24.0.md`](DESIGN-0.24.0.md)。
+**版本 `0.24.4` / SW `studiokit-arcade-0.24.4-v1`（本地发布候选，未发布）**｜上一版 0.24.3 已双端发布（main `96feb10`，Actions `46251386590`，双端 113/113 一致）。本轮统一行动意图与只读 resolver，补齐后接受职业的独立首次引入和邀请返回上下文；不新增 key / store / schema，不改经典玩法数值。设计见 [`DESIGN-0.24.4.md`](DESIGN-0.24.4.md)，验证见 [`INTEGRATION-0.24.4.md`](../../docs/arcade-life/INTEGRATION-0.24.4.md)；累计功能见 [`DESIGN-0.24.0.md`](DESIGN-0.24.0.md)。
 
 16 款竖屏小游戏合集的纯前端实现：加载后完全本地游玩，自带自研轻量物理引擎（重力、AABB 与圆碰撞、单向平台、单摆积分、塔体倾斜力矩），所有游戏由简到难、随时可暂停，并把未完成的局内进度自动保存在本机。支持全屏/沉浸、可安装 PWA、离线预载、游玩统计、积分记录与分享；连续有效游玩 20 分钟只温柔提醒一次，**没有签到、每日奖励、付费抽奖、内购或广告**。
 

@@ -17,12 +17,13 @@
  * - 0.24.1 生涯设置、弹窗统一与 PWA 自动更新提示：缓存键 studiokit-arcade-0.24.1-v1。
  * - 0.24.2 首页来信弹窗与层塔信文案：缓存键 studiokit-arcade-0.24.2-v1，
  *   沿用只继承预载清单并重新取当前页面字节的策略。
+ * - 0.24.4 统一行动意图/resolver、按职业首次引入与邀请返回上下文：缓存键 studiokit-arcade-0.24.4-v1。
  * - 0.24.3 生涯接单/续单、首页入口、主动收工与黄金矿工误触修复：缓存键 studiokit-arcade-0.24.3-v1。
  * - 0.11.2 更新检测：安装新版本后主动通知所有受控页面（arcade-sw-update-ready），
  *   页面通过 arcade-sw-version 查询当前 SW 版本；不再让已安装 PWA 静默停留在旧版本。
  * - 不使用任何远程资源、分析或第三方 API（AGENTS.md 约束 4）。
  */
-const VERSION = '0.24.3';
+const VERSION = '0.24.4';
 const CACHE_PREFIX = 'studiokit-arcade-';
 const CACHE_NAME = `${CACHE_PREFIX}${VERSION}-v1`;
 /* 预载迁移见 carryPreloadedGames()：继承旧缓存的游戏清单，重新联网取当前版本页面。 */

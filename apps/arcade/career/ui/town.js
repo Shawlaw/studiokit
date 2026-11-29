@@ -896,7 +896,9 @@
     const next = isObject(story.nextAction) ? story.nextAction : null;
     const nextId = idText(next && next.commissionId);
     const row = portFindCommission(view, nextId);
-    const continuing = !!continuations[nextId];
+    const actionIntent = isObject(story.actionIntent) ? story.actionIntent : null;
+    const actionStatus = cleanText(story.actionStatus);
+    const continuing = !!continuations[nextId] || ['issued', 'active', 'ready-to-submit'].indexOf(actionStatus) >= 0;
     const commission = commissionOf(context);
     const alternative = portAlternativeTexts(story);
     const title = cleanText(narrative.storyTitle) || cleanText(next && next.label) || cleanText(row && row.title);
@@ -1399,7 +1401,11 @@
       action.setAttribute('data-port-continuation', id);
       content.appendChild(action);
     });
-    content.appendChild(components.StoryCard(portStoryProps(context, view, continuations, status)));
+    const storyCard = components.StoryCard(portStoryProps(context, view, continuations, status));
+    if (isObject(story.actionIntent) && typeof storyCard.setAttribute === 'function') {
+      storyCard.setAttribute('data-action-intent', cleanText(story.actionIntent.kind));
+    }
+    content.appendChild(storyCard);
     content.appendChild(status);
     if (state.continuations?.ok === false) {
       content.appendChild(portTextNode(stack, 'ac-career-ui__caption', '暂时查不到进行中的委托，请稍后再打开告示板。'));

@@ -1154,6 +1154,11 @@
     const arrival = {
       clueId: session.selectedId,
       returnFocus: session.returnFocus,
+      returnTo: {
+        kind: 'port',
+        panel: 'mailbox',
+        clueId: session.selectedId || null,
+      },
       /* 首次到港以 bridge 的持久标记为准；内存标记只用于刚接受完的同一会话。 */
       firstArrival: session.firstArrivalClueId === session.selectedId
         || !!(session.invitation && session.invitation.firstArrival === true),

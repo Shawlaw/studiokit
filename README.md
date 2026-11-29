@@ -32,12 +32,12 @@
 
 ## 工具一览
 
-以下三个工具的注册表状态为 `available`；Rounded Image 仅为规划项，**尚未实现**。Arcade 当前版本为 **0.24.3** / SW `studiokit-arcade-0.24.3-v1`（2026-11-29 已双端发布，main `96feb10`，[Actions `46251386590`](https://github.com/Shawlaw/studiokit/actions/runs/46251386590) 全绿，双端 113/113 一致）：修复生涯接单 / 续单、首页双入口，并为层塔、黄金矿工、影跃、雪铃、2048 与星海突击补齐主动收尾；黄金矿工晋级不再遮挡画布。发布状态见 [`INTEGRATION-0.24.3.md`](docs/arcade-life/INTEGRATION-0.24.3.md)，设计见 [`DESIGN-voluntary-end.md`](apps/arcade/DESIGN-voluntary-end.md)；上一版 0.24.2 状态见 [`INTEGRATION-0.24.2.md`](docs/arcade-life/INTEGRATION-0.24.2.md)。
+以下三个工具的注册表状态为 `available`；Rounded Image 仅为规划项，**尚未实现**。Arcade 当前版本为 **0.24.4**（本地发布候选，未发布；SW `studiokit-arcade-0.24.4-v1`）。线上最近发布仍为 0.24.3（2026-11-29 双端发布，main `96feb10`，Actions `46251386590` 全绿，双端 113/113 一致）。0.24.4 统一行动意图与只读 resolver，补齐后接受职业独立首次引入和邀请返回上下文；设计见 [`DESIGN-0.24.4.md`](apps/arcade/DESIGN-0.24.4.md)，验证见 [`INTEGRATION-0.24.4.md`](docs/arcade-life/INTEGRATION-0.24.4.md)。
 
 | 工具 | 版本 | 状态 | 入口 | 一句话说明 |
 | --- | --- | --- | --- | --- |
 | ◎ **Badge Studio** | `2.2.1` | `available` | [`apps/badge-studio/`](apps/badge-studio/) | 同心圆徽章工作台：弧形文字排版、多方案并排对比、透明 PNG / SVG 导出 |
-| 🕹 **街机厅 Arcade** | `0.24.3`（已双端发布） | `available` | [`apps/arcade/`](apps/arcade/) | 16 款竖屏小游戏，支持全屏、暂停、本地续玩、分享与离线预载；本轮修复生涯接续、首页入口与主动收工 |
+| 🕹 **街机厅 Arcade** | `0.24.4`（本地候选） | `available` | [`apps/arcade/`](apps/arcade/) | 16 款竖屏小游戏，支持全屏、暂停、本地续玩、分享与离线预载；本轮统一跨职业行动授权与独立引入 |
 | 🍽 **Venue Compare** | `0.2.0` | `available` | [`apps/restaurant-compare/`](apps/restaurant-compare/) | 餐厅考察对比：地图标注 + 横向对比表 + 外部链接备注，导出可转发的独立 HTML |
 | ▧ **Rounded Image** | — | `planned` | — | 预留给图片圆角工具，原始规格待恢复或重新定义；**当前没有实现** |
 

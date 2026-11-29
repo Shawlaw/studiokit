@@ -108,6 +108,9 @@
     { file: 'ending-reducer.js', global: 'ending', required: false, lazy: true },
     /* 0.24 世界叙事 resolver 与经历增强：按需装载，缺失时 0.23 路径完全可用。 */
     { file: 'world-narrative.js', global: 'worldNarrative', required: false, lazy: true },
+    /* 0.24.4 统一行动意图与只读 resolver：缺失时旧 UI 路径完全可用。 */
+    { file: 'action-intent.js', global: 'actionIntent', required: false, lazy: true },
+    { file: 'action-resolver.js', global: 'actionResolver', required: false, lazy: true },
     { file: 'ui/clue-surface.js', global: 'ui.clueSurface', required: false },
     { file: 'ui/mailbox.js', global: 'ui.mailbox', required: false },
     { file: 'ui/settings.js', global: 'ui.settings', required: false },
@@ -630,6 +633,8 @@
     /* 0.24：world-narrative.js 自己挂 window.ArcadeCareer.worldNarrative 与
        window.ArcadeCareerWorldNarrative；bridge 只用它建只读门面。 */
     worldNarrative: { file: 'world-narrative.js', global: 'worldNarrative' },
+    actionIntent: { file: 'action-intent.js', global: 'actionIntent' },
+    actionResolver: { file: 'action-resolver.js', global: 'actionResolver' },
     components: { file: 'ui/components.js', global: 'ui.components' },
     harbor: { file: 'ui/harbor.js', global: 'ui.harbor' },
     invitation: { file: 'ui/invitation.js', global: 'ui.invitation' },
@@ -917,7 +922,8 @@
         } else if (def.global === 'rental' || def.global === 'alternatives' || def.global === 'combatConfig'
           || def.global === 'materials' || def.global === 'crafting' || def.global === 'professions'
           || def.global === 'professionView' || def.global === 'storyEvidence' || def.global === 'routePlanner'
-          || def.global === 'campaign' || def.global === 'ending' || def.global === 'worldNarrative') {
+          || def.global === 'campaign' || def.global === 'ending' || def.global === 'worldNarrative'
+          || def.global === 'actionIntent' || def.global === 'actionResolver') {
           api[def.global] = def.global === 'worldNarrative' ? worldNarrativeFacade(mod) : mod;
           if (def.global === 'professionView') internal.professionViewLoaded = true;
           configureCareerModules();
@@ -2562,26 +2568,48 @@
     return facade;
   }
 
-  /** 起源职业接单或开始世界工作后，消费起源的首次到港；当前职业切换不影响归属。 */
+  /** 首次到港被真实接单消费：按职业自己的 pending 标记，兼容旧档全局 cursor。 */
   function consumeFirstArrivalForStart(commissionId) {
     if (typeof commissionId !== 'string' || commissionId.indexOf('ending.') === 0) return Promise.resolve(null);
-    var state = currentStateSnapshot();
-    var nodeId = state.narrativeCursor && state.narrativeCursor.nodeId;
-    var invitationPrefix = 'invitation:';
-    if (typeof nodeId !== 'string' || nodeId.indexOf(invitationPrefix) !== 0) return Promise.resolve(null);
-    var professionId = nodeId.slice(invitationPrefix.length);
-    var origin = internal.registryInstance && internal.registryInstance.getGame(state.acceptedOriginGameId);
-    if (!origin || origin.professions.indexOf(professionId) < 0) return Promise.resolve(null);
-
-    /* 签票结果只公开委托 ID，归属从正式目录读取。世界工作不绑定当前职业。 */
     var commissions = internal.commissionContent && internal.commissionContent.commissions;
     var commission = Array.isArray(commissions) && commissions.find(function (row) {
       return row && row.commissionId === commissionId;
     });
     if (!commission) return Promise.resolve(null);
-    var worldIds = internal.worldWorkContent && internal.worldWorkContent.commissionIds;
-    var world = Array.isArray(worldIds) && worldIds.indexOf(commissionId) >= 0;
-    if (!world && commission.professionId !== professionId) return Promise.resolve(null);
+    var state = currentStateSnapshot();
+    var progressRows = state && isObject(state.professionProgress) ? state.professionProgress : null;
+    var nodeId = state && isObject(state.narrativeCursor) ? state.narrativeCursor.nodeId : null;
+    var legacyProfessionId = typeof nodeId === 'string' && nodeId.indexOf('invitation:') === 0
+      ? nodeId.slice('invitation:'.length) : null;
+    var professionId = typeof commission.professionId === 'string' && commission.professionId
+      ? commission.professionId : null;
+    var row = professionId && progressRows && isObject(progressRows[professionId]) ? progressRows[professionId] : null;
+    if (!row && commission.gameId && progressRows) {
+      professionId = Object.keys(progressRows).find(function (id) {
+        var candidate = progressRows[id];
+        if (!isObject(candidate) || candidate.firstArrivalPending !== true) return false;
+        return Array.isArray(internal.registryContent && internal.registryContent.games)
+          && internal.registryContent.games.some(function (game) {
+            return game && game.gameId === commission.gameId
+              && Array.isArray(game.professions) && game.professions.indexOf(id) >= 0;
+          });
+      }) || null;
+      row = professionId && isObject(progressRows[professionId]) ? progressRows[professionId] : null;
+    }
+    if (!professionId || !isObject(row)) return Promise.resolve(null);
+    var accepted = ['accepted', 'developed', 'completed'].indexOf(row.state) >= 0;
+    if (!accepted) return Promise.resolve(null);
+    var pending = row.firstArrivalPending === true;
+    var legacy = !!(row.firstArrivalPending === undefined && legacyProfessionId === professionId);
+    if (!pending && !legacy) return Promise.resolve(null);
+    if (commission.gameId && professionId !== legacyProfessionId) {
+      var mapped = internal.registryInstance && Array.isArray(internal.registryContent && internal.registryContent.games)
+        ? internal.registryContent.games.find(function (game) {
+          return game && game.gameId === commission.gameId && Array.isArray(game.professions) && game.professions.indexOf(professionId) >= 0;
+        })
+        : null;
+      if (!mapped) return Promise.resolve(null);
+    }
     return applyProfessionAction('CONSUME_FIRST_ARRIVAL', { professionId: professionId });
   }
 
@@ -3247,28 +3275,86 @@
   function pendingFirstArrival() {
     if (internal.careerArchived) return null;
     var state = currentStateSnapshot();
-    var nodeId = state && isObject(state.narrativeCursor) ? state.narrativeCursor.nodeId : null;
-    if (typeof nodeId !== 'string' || nodeId.indexOf('invitation:') !== 0) return null;
-    var professionId = nodeId.slice('invitation:'.length);
-    var origin = internal.registryInstance && internal.registryInstance.getGame(state.acceptedOriginGameId);
-    if (!origin || origin.professions.indexOf(professionId) < 0) return null;
+    var rows = state && isObject(state.professionProgress) ? state.professionProgress : null;
+    if (!rows) return null;
     var clues = Array.isArray(internal.clues) ? internal.clues : [];
-    for (var i = 0; i < clues.length; i += 1) {
-      var clueId = clues[i] && typeof clues[i].clueId === 'string' ? clues[i].clueId : '';
+    for (var clueIndex = 0; clueIndex < clues.length; clueIndex += 1) {
+      var clueId = clues[clueIndex] && typeof clues[clueIndex].clueId === 'string' ? clues[clueIndex].clueId : '';
+      if (!clueId) continue;
       var invitation = invitationForClue(clueId, true);
-      if (invitation && invitation.firstArrival === true && invitation.professionId === professionId) {
-        return { professionId: professionId, gameId: state.acceptedOriginGameId, clueId: clueId };
-      }
+      if (!invitation || invitation.firstArrival !== true) continue;
+      var row = isObject(rows[invitation.professionId]) ? rows[invitation.professionId] : null;
+      if (!row || row.firstArrivalPending !== true) continue;
+      return {
+        professionId: invitation.professionId,
+        gameId: invitation.gameId || clues[clueIndex].gameId || null,
+        clueId: clueId,
+      };
     }
     return null;
+  }
+
+  /** 0.24.4：把真实 resolver/授权结果加性附到投影；模块缺失或失败时保持旧 nextAction 不变。 */
+  function attachAuthorizedAction(projection, facts, intentModule, resolverModule) {
+    if (!projection || !isObject(projection.story) || !isObject(projection.story.nextAction)) return projection;
+    var next = projection.story.nextAction;
+    if (next.kind !== 'commission' || typeof next.commissionId !== 'string') return projection;
+    if (!intentModule || typeof intentModule.normalize !== 'function' || typeof intentModule.authorize !== 'function') return projection;
+    var careerId = facts && isObject(facts.context) ? facts.context.careerId : null;
+    var status = null;
+    if (resolverModule && typeof resolverModule.commissionStatus === 'function') {
+      try {
+        status = resolverModule.commissionStatus({
+          commissionId: next.commissionId,
+          mode: 'commission',
+          careerId: careerId,
+          availableIds: facts.context.availableIds || [],
+          continuations: { ok: true, runs: facts.context.history || [] },
+          clearedIds: facts.context.clearedCommissions || [],
+          professionState: currentStateSnapshot(),
+          catalog: careerCatalog(),
+        });
+      } catch (err) { status = null; }
+    }
+    var statusName = status && typeof status.status === 'string' ? status.status : 'available';
+    var kind = statusName === 'issued' || statusName === 'active' ? 'resume-commission'
+      : statusName === 'ready-to-submit' ? 'submit-commission'
+        : statusName === 'submitted' ? 'view-receipt' : 'start-commission';
+    if (statusName === 'not-accepted' || statusName === 'not-discovered' || statusName === 'locked'
+      || statusName === 'invalid-ticket' || statusName === 'failed') return projection;
+    var input = { kind: kind, commissionId: next.commissionId, careerId: careerId, returnTo: next.returnTo || null };
+    if (status && isObject(status.run)) {
+      input.runId = status.run.runId || status.run.ticketId || null;
+      input.ticketId = status.run.ticketId || status.run.runId || null;
+    }
+    var normalized = intentModule.normalize(input);
+    if (!normalized || normalized.ok !== true) return projection;
+    var authorized = intentModule.authorize(normalized.intent, {
+      careerId: careerId,
+      state: currentStateSnapshot(),
+      catalog: careerCatalog(),
+      availableIds: facts.context.availableIds || [],
+      continuations: { ok: true, runs: facts.context.history || [] },
+      receipts: null,
+    });
+    if (!authorized || authorized.ok !== true || authorized.allowed !== true) return projection;
+    projection.story.actionStatus = statusName;
+    projection.story.actionIntent = authorized.intent;
+    return projection;
   }
 
   /** 只读投影；模块不可用时返回 null，不编造投影、不创建身份。 */
   function careerView(context) {
     return waitReady(READY_TIMEOUT_MS).then(function () {
-      return ensureLazyModule('professionView');
-    }).then(function () {
-      var view = professionViewModule();
+      return Promise.all([
+        ensureLazyModule('professionView'),
+        ensureLazyModule('actionIntent'),
+        ensureLazyModule('actionResolver'),
+      ]);
+    }).then(function (modules) {
+      var view = modules[0];
+      var intentModule = modules[1];
+      var resolverModule = modules[2];
       if (!view || typeof view.projectCareerView !== 'function') return null;
       var surface = isObject(context) && context.surface ? context.surface : 'work';
       return careerCoreFacts(context, surface).then(function (facts) {
@@ -3284,6 +3370,7 @@
           /* 首次到港未被真实接单消费前，只有港口面带恢复所需的线索引用。 */
           var pending = surface === 'port' ? pendingFirstArrival() : null;
           if (pending) projection.story.firstArrival = pending;
+          attachAuthorizedAction(projection, facts, intentModule, resolverModule);
           return attachEndingAction(attachNarrativeMessages(projection)).then(function (attached) {
             return attachWorldNarrative(attached, surface, facts);
           });
@@ -3459,8 +3546,9 @@
           gameId: clue.gameId,
           displayName: profession && profession.displayName ? profession.displayName : '',
           state: accepted ? 'accepted' : row.state,
-          firstArrival: row.state === 'accepted' && state.acceptedOriginGameId === clue.gameId
-            && state.narrativeCursor && state.narrativeCursor.nodeId === 'invitation:' + professionId,
+          firstArrival: accepted && (row.firstArrivalPending === true || (
+            state.narrativeCursor && state.narrativeCursor.nodeId === 'invitation:' + professionId
+          )),
           canAccept: row.state === 'read',
         };
       }
@@ -4460,6 +4548,17 @@
     }, { ok: false, reason: 'exception' });
   }
 
+  /** 邀请关闭/搁置后的导航返回；只按显式面板元数据恢复上下文，不解释为业务授权。 */
+  function returnFromInvitation(target) {
+    if (!isObject(target)) return { ok: false, reason: 'bad-return-to' };
+    var panel = typeof target.panel === 'string' ? target.panel : '';
+    if (panel === 'mailbox') return openMailbox();
+    if (panel === 'town') return openTown();
+    if (panel === 'receipt') return openReceipt();
+    if (panel === 'hangar') return openHangar();
+    return { ok: true, kind: target.kind || 'game-result' };
+  }
+
   /** bridge 传给 UI 模块的统一上下文（mailbox/settings 只读消费，缺字段按空处理）。 */
   function uiContext(extra) {
     var context = {
@@ -4495,6 +4594,7 @@
       careerView: careerView,
       invitationForClue: function (clueId) { return invitationForClue(clueId, true); },
       openInvitation: openInvitation,
+      onReturnTo: returnFromInvitation,
       onCareerDataChanged: onCareerDataChanged,
       invalidateCareerData: invalidateCareerData,
       uiComponents: readUi('components'),
@@ -5688,6 +5788,8 @@
     api.originLetter = originLetter;
     /* 0.16 职业委托（向后兼容扩展）：无 ticket 时 commissionRun=null，行为与 0.15 相同。 */
     api.commission = commissionModule() || null;
+    /* 0.24.4 只读 UI 门面访问器：与 ctx.commission 同源，便于定向门禁复用真实授权路径。 */
+    api.commissionUi = function () { return commissionForUi(); };
     api.professionView = professionViewModule();
     /* 0.24 只读世界叙事门面；模块未装载时为 null（调用方按缺失降级）。 */
     api.worldNarrative = worldNarrativeFacade();
@@ -5703,6 +5805,27 @@
     api.careerArchived = false;
     /* 0.20 只读 continuation 查询：与 ctx.careerContinuations 同函数；不建 run、不自动导航。 */
     api.careerContinuations = careerContinuations;
+    /* 0.24.4 只读行动门面：异步按需装载，未暴露任何写权限。 */
+    api.resolveAction = function (input) {
+      return ensureLazyModule('actionIntent').then(function (mod) {
+        if (!mod || typeof mod.normalize !== 'function' || typeof mod.authorize !== 'function') return { ok: false, reason: 'action-intent-unavailable' };
+        var normalized = mod.normalize(input);
+        if (!normalized || normalized.ok !== true) return normalized || { ok: false, reason: 'bad-intent' };
+        return mod.authorize(normalized.intent, {
+          careerId: internal.commissionLastCareerId || null,
+          state: currentStateSnapshot(),
+          catalog: careerCatalog(),
+          availableIds: isObject(input) && Array.isArray(input.availableIds) ? input.availableIds : [],
+          continuations: { ok: true, runs: isObject(input) && Array.isArray(input.runs) ? input.runs : [] },
+        });
+      });
+    };
+    api.inspectCommissionAction = function (input) {
+      return ensureLazyModule('actionResolver').then(function (mod) {
+        if (!mod || typeof mod.commissionStatus !== 'function') return { status: 'unavailable', reason: 'action-resolver-unavailable' };
+        return mod.commissionStatus(input);
+      });
+    };
     api.commissionRun = null;
     api.items = null;
     api.alternatives = readGlobal('alternatives') || null;
