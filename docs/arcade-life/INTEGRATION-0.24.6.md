@@ -23,14 +23,14 @@
 | `node tools/career_migration_test.mjs` | L1 | 26/26 | <1s |
 | `node tools/career_error_codes_test.mjs` | L1 | 33/33 | <1s |
 | `node tools/career_recovery_matrix_test.mjs --logic-only --allow-not-run` | L1 | 275/275，NOT_RUN 0 | 0.207s |
-| `node tools/career_recovery_matrix_test.mjs --allow-not-run` | L1 | 276/276，NOT_RUN 4 | 2.295s |
+| `node tools/career_recovery_matrix_test.mjs --allow-not-run` | L1 | 276/276，NOT_RUN 7 | 2.426s |
 | `py -3 tools/validate_site.py` | L0 | PASS | <1s（复审修复后） |
 | `node tools/career_pwa_offline_test.mjs` | L1 | 18/18 | 19.416s（复审修复后） |
 | `node tools/career_flow_e2e_test.mjs --crossover-only` | L2 | 239/239 | ~58s |
 | `node tools/career_cross_profession_arrival_test.mjs` | L2 | 10/10 | ~6s |
 | `node tools/career_flow_e2e_test.mjs` | L2 | 658/658 | 180.875s |
 
-矩阵的 W10 夹具在当前版本均已是 professionVersion 1，实际验证的是 no-op 保真；真实迁移由 `career_migration_test` 覆盖。E01/E02/E03/E06 在本矩阵显式 NOT_RUN，不构成同 SHA 通过证据；它们由已有专项门禁在各版本 SHA 上覆盖：E01/E02 由 crossover/跨职业到港，E03 由 PWA/offline 与 loader-gate 纯状态机，E06 由 backup/archive 专项。集成记录不将这些 NOT_RUN 计为 PASS。首次集成时矩阵的 adapter fixture 误查 discovery state 的 `professionProgress`、loader gate 调用未显式传 `now`、备份模块未预热，均已修正；未降低业务断言。
+矩阵的 W10 夹具在当前版本均已是 professionVersion 1，实际验证的是 no-op 保真；真实迁移由 `career_migration_test` 覆盖。E01–E07 在本矩阵显式 NOT_RUN，不构成同 SHA 通过证据；映射为：E01/E02 由 crossover/跨职业到港，E03 由 PWA/offline 与 loader-gate 纯状态机，E04/E05 由 full flow 658/658，E06 由 backup/archive 专项，E07 由 flow viewport 与 compact touch 门禁。集成记录不将这些 NOT_RUN 计为 PASS。首次集成时矩阵的 adapter fixture 误查 discovery state 的 `professionProgress`、loader gate 调用未显式传 `now`、备份模块未预热，均已修正；未降低业务断言。
 
 ## 2.1 独立复审与修复
 

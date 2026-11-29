@@ -1154,6 +1154,9 @@ async function runBrowser() {
     notRun('E02 反向邀请拒绝/搁置/Escape→刷新', 'covered by career_cross_profession_arrival_test');
     notRun('E03 冷启动 registry 慢加载/重复点击/重试', 'covered by PWA/offline and loader-gate dedicated gates');
     notRun('E06 旧档导入/离线/SW 更新后双 live resume', 'covered by career_backup_test / archive lifecycle gates');
+    notRun('E04 单职业 C0–C5 真实主线', 'covered by career_flow_e2e_test full 658/658');
+    notRun('E05 三终局按钮→运行→收据→尾声', 'covered by career_flow_e2e_test full 658/658');
+    notRun('E07 320/390/844/1280 视口与键盘/触屏', 'covered by career_flow_e2e_test viewport gates + arcade_compact_touch_test');
     await check('E08 零职业纯经典玩家零生涯泄漏/零外链', () => browserE08(browser));
   } finally {
     if (browser) await stopChrome(browser);

@@ -39,7 +39,7 @@ const CACHE_PREFIX = 'studiokit-arcade-';
 const CACHE_KEY = `${CACHE_PREFIX}${SW_VERSION}-v1`;
 const OLD_CACHE_KEY = 'studiokit-arcade-0.14.0-v1';
 const PREVIOUS_PRELOAD_KEY = 'studiokit-arcade-0.18.2-v1';
-/* 任务卡点名的 career 运行时 / 内容 / UI 资源（sw.js CORE_PATHS 中的 14 项）。 */
+/* 任务卡点名的 career 运行时 / 内容 / UI 资源（sw.js CORE_PATHS 中的 20 项）。 */
 const CAREER_CORE_PATHS = [
   './career/bridge.js',
   './career/router.js',
@@ -606,7 +606,7 @@ async function main() {
       return { cacheKey: CACHE_KEY, keys: pageState.keys, swVersion: pageState.swVersion, corePaths: swCorePaths.length };
     });
 
-    await check('P03 career 运行时/内容/UI 14 项与 sw.js CORE_PATHS 全量都在核心缓存（scope 相对 URL）', async () => {
+    await check(`P03 career 运行时/内容/UI ${CAREER_CORE_PATHS.length} 项与 sw.js CORE_PATHS 全量都在核心缓存（scope 相对 URL）`, async () => {
       const probe = await cdp.evaluate(CACHE_PROBE_SRC);
       assert(probe.key === CACHE_KEY, '核心缓存键不对: ' + detail(probe.key));
       assert(probe.scope === ARCADE_BASE, 'SW scope 应为 ' + ARCADE_BASE + '，实际 ' + detail(probe.scope));
