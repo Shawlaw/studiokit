@@ -1181,6 +1181,524 @@
       }
     }
 
+    /* ---------------- 公开方法：endingRoute（0.24.5 B02，纯只读） ---------------- */
+
+    var ROUTE_LIVE_STATUS = ['issued', 'active', 'ready-to-submit'];
+    var ROUTE_SUBMITTED_STATUS = ['claimed', 'settled', 'claiming', 'submitted', 'completed'];
+    var ROUTE_FAILED_STATUS = ['failed', 'abandoned', 'cancelled', 'canceled', 'expired', 'draft'];
+
+    function routeReturnAction(input) {
+      var request = isObject(input) ? input : {};
+      return {
+        kind: 'return-to',
+        status: 'available',
+        available: true,
+        reason: null,
+        requiredIds: [],
+        ids: {},
+        target: request.returnTo === undefined ? null : clone(request.returnTo),
+        beforeConfirmation: request.confirmed !== true,
+        preservesLiveRun: true,
+        abandonRequired: false,
+      };
+    }
+
+    function routeFailureResult(reason, input, detail) {
+      return failure(reason, Object.assign({
+        configured: state.configured,
+        contentReady: state.contentReady,
+        careerId: isObject(input) && isCareerId(input.careerId) ? input.careerId : null,
+        approach: null,
+        endingId: null,
+        commissionId: null,
+        gameId: null,
+        runId: null,
+        ticketId: null,
+        receiptId: null,
+        state: reason,
+        allowedApproaches: APPROACHES.slice(),
+        routes: [],
+        legalAlternatives: [],
+        action: { kind: 'no-action', status: 'unavailable', available: false, reason: reason, requiredIds: [], ids: {} },
+        returnAction: routeReturnAction(input),
+        readOnly: true,
+      }, isObject(detail) ? detail : {}));
+    }
+
+    /** 只取生涯事实容器；避免把 runs/continuations 误当成 byNode quest 映射。 */
+    function routeContextOf(input) {
+      var request = isObject(input) ? input : {};
+      var ctx = {};
+      if (isArray(input)) ctx.quests = input;
+      else {
+        if (hasOwn(request, 'quests')) ctx.quests = request.quests;
+        if (hasOwn(request, 'byNode')) ctx.byNode = request.byNode;
+        if (hasOwn(request, 'profile')) ctx.profile = request.profile;
+        if (hasOwn(request, 'flags')) ctx.flags = request.flags;
+        if (hasOwn(request, 'claims')) ctx.claims = request.claims;
+        if (hasOwn(request, 'receipts')) ctx.receipts = request.receipts;
+        if (hasOwn(request, 'receipt')) ctx.receipts = request.receipt;
+      }
+      return ctx;
+    }
+
+    function routeCareerMismatch(rows, careerId) {
+      if (!careerId) return false;
+      for (var i = 0; i < rows.length; i += 1) {
+        var row = rows[i];
+        if (isObject(row) && row.careerId !== undefined && row.careerId !== null && row.careerId !== careerId) return true;
+      }
+      return false;
+    }
+
+    function routeCareerOf(input) {
+      var request = isObject(input) ? input : {};
+      if (request.careerId !== undefined && request.careerId !== null && request.careerId !== '') {
+        return isCareerId(request.careerId) ? { ok: true, careerId: request.careerId } : { ok: false, reason: REASONS.badCareerId };
+      }
+      var candidates = [];
+      var continuation = request.continuations;
+      if (isObject(continuation) && isCareerId(continuation.careerId)) candidates.push(continuation.careerId);
+      var rawRuns = [];
+      if (isArray(request.runs)) rawRuns = rawRuns.concat(request.runs);
+      if (isObject(request.run)) rawRuns.push(request.run);
+      if (isArray(continuation)) rawRuns = rawRuns.concat(continuation);
+      else if (isObject(continuation) && isArray(continuation.runs)) rawRuns = rawRuns.concat(continuation.runs);
+      rawRuns.forEach(function (row) {
+        if (isObject(row) && isCareerId(row.careerId)) candidates.push(row.careerId);
+      });
+      var ctx = routeContextOf(request);
+      var parts = contextParts(ctx);
+      parts.quests.forEach(function (row) {
+        if (isObject(row) && isCareerId(row.careerId)) candidates.push(row.careerId);
+      });
+      parts.claims.forEach(function (row) {
+        var receipt = receiptOfClaim(row);
+        if (isObject(receipt) && isCareerId(receipt.careerId)) candidates.push(receipt.careerId);
+        else if (isObject(row) && isCareerId(row.careerId)) candidates.push(row.careerId);
+      });
+      var unique = [];
+      candidates.forEach(function (id) {
+        if (unique.indexOf(id) < 0) unique.push(id);
+      });
+      return unique.length === 1 ? { ok: true, careerId: unique[0] } : { ok: false, reason: REASONS.noCareer, careerId: null };
+    }
+
+    function routeRawRuns(input) {
+      var request = isObject(input) ? input : {};
+      var rows = [];
+      var wrapperCareer = null;
+      var source = request.continuations;
+      if (source !== undefined && source !== null) {
+        if (isObject(source) && source.ok === false) return { ok: false, reason: 'continuations-unavailable', runs: [] };
+        if (isArray(source)) rows = rows.concat(source);
+        else if (isObject(source) && isArray(source.runs)) {
+          rows = rows.concat(source.runs);
+          if (isCareerId(source.careerId)) wrapperCareer = source.careerId;
+        } else return { ok: false, reason: 'continuations-unavailable', runs: [] };
+      }
+      if (isArray(request.runs)) rows = rows.concat(request.runs);
+      if (isObject(request.run)) rows.push(request.run);
+      return { ok: true, runs: rows, careerId: wrapperCareer };
+    }
+
+    function routeSelectorOf(input) {
+      var request = isObject(input) ? input : {};
+      var ticket = isObject(request.ticket) ? request.ticket : null;
+      return {
+        supplied: ticket !== null || hasOwn(request, 'ticketId') || hasOwn(request, 'runId'),
+        ticketId: hasOwn(request, 'ticketId') ? request.ticketId : (ticket ? ticket.ticketId : undefined),
+        runId: hasOwn(request, 'runId') ? request.runId : (ticket ? ticket.runId : undefined),
+        ticket: ticket,
+      };
+    }
+
+    function routeRunError(row, careerId) {
+      if (!isObject(row)) return 'invalid-run';
+      if (!isRunId(row.runId) || !isRunId(row.ticketId)) return 'incomplete-run';
+      if (!isCareerId(row.careerId) || (careerId && row.careerId !== careerId)) return 'career-mismatch';
+      if (row.mode !== undefined && row.mode !== 'commission') return 'mode-mismatch';
+      if (ROUTE_LIVE_STATUS.indexOf(row.status) < 0 && ROUTE_SUBMITTED_STATUS.indexOf(row.status) < 0 && ROUTE_FAILED_STATUS.indexOf(row.status) < 0) return 'invalid-run-status';
+      return null;
+    }
+
+    function routeRunRank(row) {
+      if (row.status === 'ready-to-submit') return 0;
+      if (row.status === 'active') return 1;
+      if (row.status === 'issued') return 2;
+      if (ROUTE_SUBMITTED_STATUS.indexOf(row.status) >= 0) return 3;
+      return 4;
+    }
+
+    function routeRunsOf(input, careerId) {
+      var request = isObject(input) ? input : {};
+      var raw = routeRawRuns(request);
+      if (!raw.ok) return raw;
+      if (raw.careerId && careerId && raw.careerId !== careerId) return { ok: false, reason: 'career-mismatch', runs: [] };
+      var selector = routeSelectorOf(request);
+      var rows = [];
+      var byId = Object.create(null);
+      for (var i = 0; i < raw.runs.length; i += 1) {
+        var candidate = raw.runs[i];
+        if (!isObject(candidate)) {
+          if (selector.supplied) return { ok: false, reason: 'invalid-ticket', runs: [] };
+          continue;
+        }
+        if (careerId && candidate.careerId !== undefined && candidate.careerId !== null && candidate.careerId !== careerId) {
+          return { ok: false, reason: 'career-mismatch', runs: [] };
+        }
+        var error = routeRunError(candidate, careerId);
+        if (error && selector.supplied) return { ok: false, reason: error, runs: [] };
+        if (error) continue;
+        var key = candidate.runId;
+        if (byId[key]) {
+          var previous = byId[key];
+          if (JSON.stringify(previous) !== JSON.stringify(candidate)) return { ok: false, reason: 'conflicting-runs', runs: [] };
+          continue;
+        }
+        var copy = clone(candidate);
+        byId[key] = copy;
+        rows.push(copy);
+      }
+      var selected = null;
+      if (selector.supplied) {
+        var matches = rows.filter(function (row) {
+          if (selector.ticketId !== undefined && row.ticketId !== selector.ticketId) return false;
+          if (selector.runId !== undefined && row.runId !== selector.runId) return false;
+          return true;
+        });
+        if (!matches.length) return { ok: false, reason: 'invalid-ticket', runs: rows };
+        if (matches.length > 1) return { ok: false, reason: 'ambiguous-run', runs: rows };
+        selected = matches[0];
+        if (selector.ticket) {
+          var ticket = selector.ticket;
+          if ((ticket.careerId !== undefined && ticket.careerId !== selected.careerId)
+            || (ticket.commissionId !== undefined && ticket.commissionId !== selected.commissionId)
+            || (ticket.gameId !== undefined && ticket.gameId !== selected.gameId)) {
+            return { ok: false, reason: 'invalid-ticket', runs: rows };
+          }
+        }
+      }
+      var endings = rows.filter(function (row) { return !!state.byApproach[approachFromCommissionId(row.commissionId)]; });
+      endings.forEach(function (row) {
+        var approach = approachFromCommissionId(row.commissionId);
+        var entry = state.byApproach[approach];
+        if (row.gameId !== entry.gameId) return;
+        if (row.endingId !== undefined && row.endingId !== entry.commissionId) return;
+        if (row.approach !== undefined && row.approach !== approach) return;
+        row.routeApproach = approach;
+      });
+      /* 内容错配的 ending.* run 不能恢复或提交；选择器命中时必须明确拒绝。 */
+      var malformed = rows.filter(function (row) {
+        var approach = approachFromCommissionId(row.commissionId);
+        return !!approach && !row.routeApproach;
+      });
+      if (malformed.length && (selector.supplied || malformed.length === rows.length)) {
+        return { ok: false, reason: 'game-mismatch', runs: rows };
+      }
+      var live = endings.filter(function (row) { return row.routeApproach && ROUTE_LIVE_STATUS.indexOf(row.status) >= 0; });
+      if (live.length > 1) return { ok: false, reason: 'conflicting-runs', runs: rows };
+      if (!selected) {
+        endings.sort(function (a, b) { return routeRunRank(a) - routeRunRank(b); });
+        selected = endings.length ? endings[0] : null;
+      } else if (!approachFromCommissionId(selected.commissionId)) {
+        return { ok: false, reason: REASONS.notAnEnding, runs: rows };
+      } else if (!selected.routeApproach) {
+        return { ok: false, reason: 'game-mismatch', runs: rows };
+      }
+      return { ok: true, runs: rows, selected: selected, selectorSupplied: selector.supplied };
+    }
+
+    function routeReceiptsOf(input, careerId) {
+      var request = isObject(input) ? input : {};
+      var source = hasOwn(request, 'claims') ? request.claims : (hasOwn(request, 'receipts') ? request.receipts : request.receipt);
+      var rows = claimRowsOf(source);
+      var receipts = [];
+      for (var i = 0; i < rows.length; i += 1) {
+        var row = rows[i];
+        var receipt = receiptOfClaim(row);
+        if (!isObject(receipt)) continue;
+        if (careerId && receipt.careerId !== undefined && receipt.careerId !== null && receipt.careerId !== careerId) continue;
+        var approach = approachFromCommissionId(receipt.commissionId);
+        if (!approach && typeof receipt.endingId === 'string') approach = approachFromCommissionId(receipt.endingId);
+        if (!approach || !state.byApproach[approach]) continue;
+        if (!isArray(receipt.flags) || receipt.flags.indexOf(ENDING_FLAG) < 0) continue;
+        var receiptId = typeof receipt.receiptId === 'string' ? receipt.receiptId : (typeof receipt.runId === 'string' ? receipt.runId : null);
+        if (!isStableId(receiptId)) continue;
+        receipts.push({
+          approach: approach,
+          endingId: state.byApproach[approach].commissionId,
+          careerId: receipt.careerId || row.careerId || careerId || null,
+          runId: receipt.runId || row.runId || row.ticketId || receiptId,
+          ticketId: receipt.ticketId || row.ticketId || receipt.runId || receiptId,
+          receiptId: receiptId,
+          receipt: clone(receipt),
+        });
+      }
+      return receipts;
+    }
+
+    function routeReady(run) {
+      return !!run && run.status !== 'issued' && ROUTE_LIVE_STATUS.indexOf(run.status) >= 0 && (
+        run.status === 'ready-to-submit' || run.objectiveMet === true || run.readyToSubmit === true || run.canSubmit === true
+      );
+    }
+
+    function routeAction(kind, status, available, reason, requiredIds, ids) {
+      return {
+        kind: kind,
+        status: status,
+        available: available === true,
+        reason: reason || null,
+        requiredIds: requiredIds.slice(),
+        ids: isObject(ids) ? ids : {},
+      };
+    }
+
+    function routeNoAction(reason, ids, recovery) {
+      var out = routeAction('no-action', 'unavailable', false, reason, [], ids);
+      if (isObject(recovery)) out.recovery = recovery;
+      return out;
+    }
+
+    /**
+     * 同步只读投影三终局的合法动作。输入是调用方已读取的生涯快照，本方法不访问 DB。
+     * 支持 {careerId, approach|endingId|commissionId, confirmed, quests|byNode, profile, flags,
+     * claims|receipts, continuations|runs|run, ticket|ticketId|runId, returnTo, archived}。
+     * endingId/commissionId 只从 configure 过的真实终局行派生；start 不要求 commissionId。
+     */
+    function endingRoute(input) {
+      try {
+        var request = isObject(input) ? input : {};
+        if (!state.contentReady) return routeFailureResult(state.errors.length ? REASONS.contentInvalid : REASONS.notConfigured, request);
+        if (!isObject(input)) return routeFailureResult('invalid-input', request);
+
+        var careerResult = routeCareerOf(request);
+        if (!careerResult.ok) return routeFailureResult(careerResult.reason, request);
+        var careerId = careerResult.careerId;
+        var approach = null;
+        if (hasOwn(request, 'approach')) {
+          if (!isApproach(request.approach)) return routeFailureResult(REASONS.badApproach, request, { allowedApproaches: APPROACHES.slice() });
+          approach = request.approach;
+        }
+        ['endingId', 'commissionId'].forEach(function (field) {
+          if (!hasOwn(request, field) || request[field] === undefined || request[field] === null || request[field] === '') return;
+          var fromId = approachFromCommissionId(request[field]);
+          if (!fromId || !state.byApproach[fromId]) {
+            throw { routeReason: field === 'endingId' ? 'unknown-ending' : REASONS.notAnEnding };
+          }
+          if (approach && approach !== fromId) throw { routeReason: 'ending-mismatch' };
+          approach = fromId;
+        });
+
+        var ctx = routeContextOf(request);
+        var parts = contextParts(ctx);
+        var receiptParts = claimRowsOf(hasOwn(ctx, 'claims') ? ctx.claims : ctx.receipts);
+        if (routeCareerMismatch(parts.quests, careerId) || routeCareerMismatch(receiptParts, careerId)) {
+          return routeFailureResult('career-mismatch', request, { careerId: careerId });
+        }
+        var receipts = routeReceiptsOf(request, careerId);
+        var receiptClaims = receipts.map(function (row) { return row.receipt; });
+        /* C4 只认已清 quest/profile/flags 快照；不认 c4:true 或 available:true 提示。 */
+        var clearedRows = parts.quests.filter(function (row) { return isObject(row) && row.status === 'cleared'; });
+        var factView = resolveFrom(clearedRows, receiptClaims);
+        var factFlags = unionList(factView.flags, parts.extraFlags).sort();
+        var c4 = factFlags.indexOf(C4_FLAG) >= 0;
+        var resolvedView = factView;
+        if (factFlags.length) {
+          resolvedView.flags = factFlags.slice();
+          resolvedView.c4 = c4;
+        }
+        ctx.claims = receiptClaims;
+        var runResult = routeRunsOf(request, careerId);
+        if (!runResult.ok) return routeFailureResult(runResult.reason, request, { careerId: careerId, state: runResult.reason });
+        var selectedRun = runResult.selected || null;
+        if (approach && selectedRun && selectedRun.routeApproach && approach !== selectedRun.routeApproach
+          && (runResult.selectorSupplied || hasOwn(request, 'run'))) {
+          return routeFailureResult('run-approach-mismatch', request, { careerId: careerId, approach: approach });
+        }
+        if (!approach && selectedRun && selectedRun.routeApproach) approach = selectedRun.routeApproach;
+        if (!approach && receipts.length === 1) approach = receipts[0].approach;
+        if (!approach && resolvedView.resolved && state.byApproach[resolvedView.approach]) approach = resolvedView.approach;
+
+        var selectedReceipt = null;
+        var matchingReceipts = receipts.filter(function (row) { return !approach || row.approach === approach; });
+        if (selectedRun) {
+          matchingReceipts = matchingReceipts.filter(function (row) {
+            return row.runId === selectedRun.runId || row.ticketId === selectedRun.ticketId || row.receiptId === selectedRun.runId;
+          });
+        }
+        if (matchingReceipts.length > 1) return routeFailureResult('ambiguous-receipt', request, { careerId: careerId, approach: approach });
+        if (matchingReceipts.length === 1) selectedReceipt = matchingReceipts[0];
+
+        var archived = request.archived === true || (isObject(request.state) && (
+          request.state.archived === true || !!(isObject(request.state.careerArchive) && request.state.careerArchive.archivedAt)
+        ));
+        var returning = request.cancel === true || request.dismissed === true || request.returnRequested === true;
+        var confirmed = request.confirmed === true;
+        var entry = approach ? state.byApproach[approach] : null;
+        var prerequisites = {
+          met: c4,
+          requiredFlags: [C4_FLAG],
+          missingFlags: c4 ? [] : [C4_FLAG],
+          source: 'career-facts',
+        };
+        var zeroCost = { credits: 0, items: {}, repeatSalaryCredits: 0 };
+        var returnAction = routeReturnAction(request);
+        var occupyingRun = selectedRun && ROUTE_LIVE_STATUS.indexOf(selectedRun.status) >= 0 ? selectedRun : null;
+        var routes = state.views.map(function (view) {
+          var run = selectedRun && selectedRun.routeApproach === view.approach ? selectedRun : null;
+          var receipt = receipts.filter(function (row) { return row.approach === view.approach; });
+          if (receipt.length > 1) receipt = [];
+          var foundReceipt = receipt.length === 1 ? receipt[0] : null;
+          var live = !!run && ROUTE_LIVE_STATUS.indexOf(run.status) >= 0;
+          var submitted = !!run && ROUTE_SUBMITTED_STATUS.indexOf(run.status) >= 0;
+          var failed = !!run && ROUTE_FAILED_STATUS.indexOf(run.status) >= 0;
+          var ready = routeReady(run);
+          var chosen = resolvedView.resolved && resolvedView.approach === view.approach;
+          var ids = {
+            careerId: careerId,
+            endingId: view.commissionId,
+            approach: view.approach,
+            runId: run ? run.runId : (foundReceipt ? foundReceipt.runId : null),
+            ticketId: run ? run.ticketId : (foundReceipt ? foundReceipt.ticketId : null),
+            receiptId: foundReceipt ? foundReceipt.receiptId : null,
+          };
+          var startStatus = 'available';
+          var startReason = null;
+          if (archived) { startStatus = 'archived'; startReason = 'archived'; }
+          else if (resolvedView.resolved) { startStatus = 'already-resolved'; startReason = REASONS.alreadyResolved; }
+          else if (occupyingRun) {
+            startStatus = occupyingRun.routeApproach === view.approach ? 'already-started' : 'occupied';
+            startReason = startStatus;
+          }
+          else if (!c4) { startStatus = 'locked'; startReason = REASONS.locked; }
+          else if (returning) { startStatus = 'return-requested'; startReason = 'return-requested'; }
+          else if (!confirmed) { startStatus = 'confirmation-required'; startReason = 'confirmation-required'; }
+          var start = routeAction('ending-start', startStatus, startStatus === 'available', startReason, ['careerId', 'endingId'], ids);
+          if (!c4) start.missingFlags = [C4_FLAG];
+          var resumeStatus = 'unavailable';
+          var resumeReason = null;
+          if (archived) { resumeStatus = 'archived'; resumeReason = 'archived'; }
+          else if (live) { resumeStatus = 'available'; }
+          else if (submitted) { resumeStatus = 'already-submitted'; resumeReason = 'already-submitted'; }
+          else if (failed) { resumeStatus = 'run-failed'; resumeReason = 'run-failed'; }
+          var resume = routeAction('ending-resume', resumeStatus, resumeStatus === 'available', resumeReason, ['careerId', 'endingId', 'runId', 'ticketId'], ids);
+          var submitStatus = 'unavailable';
+          var submitReason = null;
+          if (archived) { submitStatus = 'archived'; submitReason = 'archived'; }
+          else if (submitted) { submitStatus = 'already-submitted'; submitReason = 'already-submitted'; }
+          else if (ready) { submitStatus = 'available'; }
+          else if (live) { submitStatus = 'not-cleared'; submitReason = 'not-cleared'; }
+          else if (failed) { submitStatus = 'run-failed'; submitReason = 'run-failed'; }
+          var submit = routeAction('ending-submit', submitStatus, submitStatus === 'available', submitReason, ['careerId', 'endingId', 'runId', 'ticketId'], ids);
+          var receiptStatus = foundReceipt ? 'available' : (submitted ? 'receipt-unavailable' : 'unavailable');
+          var receiptAction = routeAction('receipt', receiptStatus, !!foundReceipt, foundReceipt ? null : (submitted ? 'receipt-unavailable' : null), ['careerId', 'endingId', 'runId'], ids);
+          if (foundReceipt) receiptAction.receipt = foundReceipt.receipt;
+          var epilogueText = chosen ? (state.campaign && state.campaign.texts[view.approach] ? state.campaign.texts[view.approach] : view.epilogueText) : '';
+          var epilogue = routeAction('receipt', chosen ? 'available' : 'locked', chosen, chosen ? null : 'ending-not-resolved', ['careerId', 'endingId'], ids);
+          if (chosen) {
+            epilogue.text = epilogueText;
+            epilogue.base = state.campaign ? state.campaign.base : '';
+          }
+          var availabilityStatus = chosen || foundReceipt ? 'complete' : (submit.available ? 'ready-to-submit' : (resume.available ? (ready ? 'ready-to-submit' : 'active') : startStatus));
+          if (failed && !resolvedView.resolved && !live) availabilityStatus = 'failed';
+          return {
+            approach: view.approach,
+            endingId: view.commissionId,
+            commissionId: view.commissionId,
+            gameId: view.gameId,
+            available: start.available || resume.available || submit.available || receiptAction.available || epilogue.available,
+            availability: { status: availabilityStatus, available: start.available || resume.available || submit.available || receiptAction.available || epilogue.available, reason: chosen || foundReceipt || submit.available || resume.available ? null : (startReason || null) },
+            requiredIds: { careerId: careerId, endingId: view.commissionId, approach: view.approach },
+            title: c4 || chosen ? view.title : null,
+            summary: c4 || chosen ? view.summary : null,
+            prerequisites: clone(prerequisites),
+            cost: { credits: nonNegInt(view.row.reward.credits, 0), items: clone(view.row.reward.items) || {}, repeatSalaryCredits: nonNegInt(view.row.repeatSalaryCredits, 0) },
+            start: start,
+            resume: resume,
+            submit: submit,
+            receipt: receiptAction,
+            epilogue: epilogue,
+            return: clone(returnAction),
+          };
+        });
+        var selectedRoute = approach ? routes.filter(function (row) { return row.approach === approach; })[0] || null : null;
+        var legalAlternatives = routes.filter(function (row) {
+          return row.start.status === 'available' || row.start.status === 'confirmation-required';
+        }).map(function (row) { return row.endingId; });
+        var action = null;
+        var routeState = approach && selectedRoute ? selectedRoute.availability.status : (c4 && legalAlternatives.length ? 'choice-required' : (resolvedView.resolved ? 'complete' : 'locked'));
+        if (archived) routeState = 'archived';
+        if (returning) {
+          action = clone(returnAction);
+        } else if (selectedRoute && selectedRoute.receipt.available) {
+          action = clone(selectedRoute.receipt);
+        } else if (selectedRoute && selectedRoute.epilogue.available) {
+          action = routeNoAction('receipt-unavailable', selectedRoute.requiredIds, { kind: 'view-ending-record', endingId: selectedRoute.endingId });
+        } else if (selectedRoute && selectedRoute.submit.available) {
+          action = clone(selectedRoute.submit);
+        } else if (selectedRoute && selectedRoute.resume.available) {
+          action = clone(selectedRoute.resume);
+        } else if (selectedRoute && selectedRoute.start.available) {
+          action = clone(selectedRoute.start);
+        } else if (selectedRoute) {
+          var reason = selectedRoute.start.reason || selectedRoute.availability.reason || 'no-action';
+          var recovery = reason === 'confirmation-required'
+            ? { kind: 'confirm-ending', approach: approach, endingId: entry.commissionId }
+            : (reason === REASONS.alreadyResolved ? { kind: 'view-ending-record', endingId: entry.commissionId } : { kind: 'return-to' });
+          action = routeNoAction(reason, selectedRoute.requiredIds, recovery);
+        } else if (resolvedView.resolved) {
+          action = routeNoAction(REASONS.alreadyResolved, {}, { kind: 'view-ending-record' });
+        } else if (c4 && legalAlternatives.length) {
+          action = routeNoAction('ending-choice-required', {}, { kind: 'choose-ending', endingIds: legalAlternatives.slice() });
+        } else {
+          action = routeNoAction(REASONS.locked, {}, { kind: 'return-to', missingFlags: [C4_FLAG] });
+        }
+        return {
+          ok: true,
+          configured: state.configured,
+          contentReady: true,
+          careerId: careerId,
+          approach: approach,
+          endingId: entry ? entry.commissionId : null,
+          commissionId: entry ? entry.commissionId : null,
+          gameId: entry ? entry.gameId : null,
+          runId: selectedRoute ? selectedRoute.resume.ids.runId : (selectedReceipt ? selectedReceipt.runId : null),
+          ticketId: selectedRoute ? selectedRoute.resume.ids.ticketId : (selectedReceipt ? selectedReceipt.ticketId : null),
+          receiptId: selectedRoute ? selectedRoute.receipt.ids.receiptId : (selectedReceipt ? selectedReceipt.receiptId : null),
+          state: routeState,
+          label: entry && (c4 || (resolvedView.resolved && resolvedView.approach === approach)) ? entry.title : null,
+          reason: action.reason,
+          recovery: action.recovery || null,
+          resolved: resolvedView.resolved,
+          resolvedApproach: resolvedView.approach,
+          source: resolvedView.source,
+          at: resolvedView.at,
+          c4: c4,
+          flags: factFlags,
+          allowedApproaches: APPROACHES.slice(),
+          prerequisites: clone(prerequisites),
+          cost: entry ? { credits: nonNegInt(entry.row.reward.credits, 0), items: clone(entry.row.reward.items) || {}, repeatSalaryCredits: nonNegInt(entry.row.repeatSalaryCredits, 0) } : clone(zeroCost),
+          routes: routes,
+          action: action,
+          returnAction: returnAction,
+          legalAlternatives: legalAlternatives,
+          readOnly: true,
+          effects: {
+            writes: false,
+            acceptsProfession: false,
+            switchesProfession: false,
+            grantsReward: false,
+            setsEndingFlag: false,
+          },
+        };
+      } catch (err) {
+        if (err && err.routeReason) return routeFailureResult(err.routeReason, input);
+        return routeFailureResult(REASONS.exception, input, { error: errorText(err) });
+      }
+    }
+
     /* ---------------- 公开方法：startEnding ---------------- */
 
     async function activeEndingFor(db, instance, careerId) {
@@ -2068,6 +2586,7 @@
       configure: configure,
       listEndings: listEndings,
       canStart: canStart,
+      endingRoute: endingRoute,
       startEnding: startEnding,
       attach: attach,
       recordEvent: recordEvent,
