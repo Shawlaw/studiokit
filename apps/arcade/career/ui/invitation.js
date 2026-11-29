@@ -138,13 +138,23 @@
   async function derive(context, options) {
     const ctx = isObject(context) ? context : {};
     const opts = isObject(options) ? options : {};
+    const returnTo = opts.returnTo === undefined ? ctx.returnTo : opts.returnTo;
     const invitation = normalizeInvitation(opts.invitation, cleanText(ctx.clueId)) || await readInvitation(ctx);
-    if (!invitation) return { ok: false, reason: 'invitation-unavailable' };
+    if (!invitation) return { ok: false, reason: 'invitation-unavailable', returnTo: returnTo };
+    /* The bridge projects firstArrival per profession. A later profession must
+       never be mistaken for the origin profession or lose its pending intro.
+       Keep the old origin-only handoff flag for 0.23 callers, but do not let it
+       introduce a different, later profession without the persisted marker. */
+    const legacyHandoff = opts.firstArrival === true || ctx.firstArrival === true;
+    const stateOrigin = isObject(ctx.state) ? cleanText(ctx.state.acceptedOriginGameId) : '';
+    const handoffView = legacyHandoff && !stateOrigin ? await readView(ctx, 'letter') : null;
+    const originGameId = stateOrigin || cleanText(handoffView && handoffView.originGameId);
+    const legacyOriginArrival = legacyHandoff && (!originGameId || originGameId === invitation.gameId);
+    const pendingFirstArrival = invitation.state === 'accepted'
+      && (invitation.firstArrival === true || legacyOriginArrival);
     /* An accepted first arrival still needs its first work row, and the letter
        surface is forbidden to disclose commissions. Only the persisted
-       first-arrival marker may widen the read to the port surface. */
-    const wantsFirstArrival = opts.firstArrival === true || ctx.firstArrival === true || invitation.firstArrival === true;
-    const pendingFirstArrival = wantsFirstArrival && invitation.state === 'accepted';
+       first-arrival marker (or the legacy origin handoff) may widen the read. */
     const view = await readView(ctx, pendingFirstArrival ? 'port' : 'letter');
     const established = identityEstablished(ctx, view);
     const acceptedResult = isObject(opts.acceptedResult) ? opts.acceptedResult : null;
@@ -166,6 +176,7 @@
       identityBefore: identityBefore,
       created: created,
       accepted: accepted,
+      returnTo: returnTo,
       paragraphs: intro.length ? intro : ['你可以收下这份邀请，也可以稍后再决定。'],
       firstCommission: firstCommission,
     };
@@ -176,16 +187,44 @@
     try { context.announce(text); } catch (err) { /* visible state remains authoritative */ }
   }
 
-  function close() {
+  function returnToOrigin(context) {
+    if (!isObject(context)) return;
+    const target = context.returnTo;
+    if (!isObject(target)) return;
+    const handler = typeof context.onReturnTo === 'function'
+      ? context.onReturnTo
+      : isObject(context.api) && typeof context.api.onReturnTo === 'function' ? context.api.onReturnTo : null;
+    if (!handler) return;
+    /* returnTo is navigation metadata only: never use it to accept, sign or start. */
+    try {
+      const result = handler.call(context, target);
+      if (result && typeof result.catch === 'function') result.catch(() => {});
+    } catch (err) { /* closing always completes even when navigation fails */ }
+  }
+
+  /**
+   * `settle:false` is only for internal replacement (open/render). Every player
+   * dismissal — defer, leave, header close, Escape, backdrop and API close —
+   * closes the shell first and then returns to the original result/port context.
+   */
+  function close(options) {
+    const settle = !options || options.settle !== false;
+    const context = manager.context;
+    const shell = manager.shell;
+    const wasOpen = !!shell;
     manager.token += 1;
     if (manager.unsubscribe) {
       try { manager.unsubscribe(); } catch (err) { /* ignore */ }
       manager.unsubscribe = null;
     }
-    const shell = manager.shell;
     manager.shell = null;
     manager.context = null;
-    return !!(shell && shell.close());
+    let closed = false;
+    if (shell) {
+      try { closed = shell.close() !== false; } catch (err) { closed = true; }
+    }
+    if (settle && wasOpen) returnToOrigin(context);
+    return wasOpen && closed;
   }
 
   function subscribe(context) {
@@ -406,7 +445,7 @@
     const components = componentsOf(context);
     const doc = typeof document !== 'undefined' && document && document.body ? document : null;
     if (!components || !doc) return { ok: false, reason: 'ui-unavailable' };
-    close();
+    close({ settle: false });
     const ctx = isObject(context) ? context : {};
     const shell = components.CareerShell.create('arrival');
     const state = {
