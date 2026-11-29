@@ -2640,7 +2640,7 @@
       "id": "T159",
       "title": "Arcade 0.24.3 fast-forward 合入 main 并双端发布",
       "kind": "agent",
-      "status": "IN_PROGRESS",
+      "status": "DONE",
       "dependsOn": ["T158"],
       "ownerAuthorizationRequired": true,
       "acceptance": [
@@ -2649,7 +2649,7 @@
         "Actions 五个作业全绿且 verify_deploy 双端逐文件一致",
         "线上 Chromium 验证 Arcade 0.24.3 与 16 张游戏卡"
       ],
-      "evidence": "Owner 本轮明确指示「都弄完测完了你就发版吧」，授权 PUBLISH_TO_MAIN。release 53/53 PASS（not full，2954.713s）；独立复审 0 Blocker/Major/Minor APPROVE。等待推送与双端部署证据。"
+      "evidence": "Owner 本轮明确指示「都弄完测完了你就发版吧」，授权 PUBLISH_TO_MAIN。release 53/53 PASS（not full，2954.713s）；独立复审 0 Blocker/Major/Minor APPROVE；fast-forward main 96feb10；Actions 46251386590 五个作业全绿；verify_deploy 113/113；双端 Chromium 0.24.3、16 卡、零溢出、零 console error。证据见 docs/arcade-life/INTEGRATION-0.24.3.md。"
     }
   ]
 }

@@ -4,7 +4,9 @@
 - 基线：已发布 0.24.2，`main` 提交 `a910cfe`
 - 设计 / 回滚：[`DESIGN-voluntary-end.md`](../../apps/arcade/DESIGN-voluntary-end.md)
 - 授权依据：Owner 本轮明确指示「都弄完测完了你就发版吧」，授权 `PUBLISH_TO_MAIN`；任务记录 T159
-- 状态：RELEASE_READY，等待 release 门禁与双端部署证据回填
+- 状态：2026-11-29 已双端发布
+- 发布提交：`96feb10`（main，47 个文件）
+- [Actions `46251386590`](https://github.com/Shawlaw/studiokit/actions/runs/46251386590)：Validate and build、Arcade static gates、Deploy GitHub Pages、Deploy Cloudflare Pages、Verify both deployments 全部成功
 
 ## 1. 修复范围
 
@@ -43,8 +45,9 @@
 
 ## 5. 部署验证
 
-- 待 release 门禁通过后合入 `main`。
-- Actions、`verify_deploy.py` 与双端 Chromium 结果待回填。
+- 本地提交 fast-forward 合入并推送 `main`：`a910cfe..96feb10`。
+- 本地 `verify_deploy.py`：**113/113** 文件在 GitHub Pages 与 Cloudflare Pages 逐字节一致；Arcade 0.24.3、Badge 2.2.1、Venue 0.2.0。
+- 两端线上 Chromium：版本 0.24.3、页尾 0.24.3、16 张游戏卡、零横向溢出、零 console error。
 
 ## 6. 未验证项
 

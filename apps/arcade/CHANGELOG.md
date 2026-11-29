@@ -1,12 +1,12 @@
 # Arcade Changelog
 
-## 0.24.3 — 2026-11-29（发布候选）
+## 0.24.3 — 2026-11-29（已双端发布）
 
 - 修复正式按需加载时委托核心缺少注册目录，导致层塔首次到港无法接单；折光港「眼下」可继续未完成委托，层塔经典局可主动结束。
 - 修复首页「继续旧港来信」与「旧港生涯」同时显示；建档后收起旧信续读提示，真正未读的来信仍可打开。
 - 影跃、雪铃、2048 经典局可从暂停菜单主动收工；2048 与星海突击生涯达标可提交委托，星海经典可主动返航结算。
 - 黄金矿工移除画布内晋级按钮，改为暂停菜单提前晋级；经典局可主动收工。结算来信降为底部轻提示，暂停与结算按钮间距统一为 8px。
-- 版本链 0.24.3 / SW `studiokit-arcade-0.24.3-v1`；无存储 key / Schema / 玩法数值变化。设计与回滚见 [`DESIGN-voluntary-end.md`](DESIGN-voluntary-end.md)，验证见 [`INTEGRATION-0.24.3.md`](../../docs/arcade-life/INTEGRATION-0.24.3.md)。
+- 版本链 0.24.3 / SW `studiokit-arcade-0.24.3-v1`；无存储 key / Schema / 玩法数值变化。发布提交 `96feb10`，[Actions `46251386590`](https://github.com/Shawlaw/studiokit/actions/runs/46251386590) 全绿，双端 113/113 一致。设计与回滚见 [`DESIGN-voluntary-end.md`](DESIGN-voluntary-end.md)，验证见 [`INTEGRATION-0.24.3.md`](../../docs/arcade-life/INTEGRATION-0.24.3.md)。
 
 ## 0.24.2 — 2026-11-29（已双端发布）
 

@@ -3,6 +3,7 @@
 - 版本：0.24.3 / SW `studiokit-arcade-0.24.3-v1`
 - 基线：已发布 0.24.2，`main` 提交 `a910cfe`
 - 授权：Owner 明确指示发布，视为 `OWNER_AUTHORIZATION: PUBLISH_TO_MAIN`
+- 状态：2026-11-29 已双端发布，发布提交 `96feb10`，[Actions `46251386590`](https://github.com/Shawlaw/studiokit/actions/runs/46251386590) 全绿，双端 113/113 一致
 - 验证：[`INTEGRATION-0.24.3.md`](../../docs/arcade-life/INTEGRATION-0.24.3.md)
 - 不新增存储 key / store / Schema，不改经典玩法数值与生涯内容版本。
 

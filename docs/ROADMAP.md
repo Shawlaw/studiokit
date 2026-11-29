@@ -373,12 +373,12 @@ Owner 在 iPhone 主屏 PWA（Cloudflare Pages）复测 0.13.2：星海/2048/俄
 - [x] 双端发布：提交 `b3a8c7e`；Actions run `45007754972` 四 job 全绿；`tools/verify_deploy.py` **41/41** 双端一致；线上实测 CF 无后缀 URL `currentGame=block-drop`、游玩 1.6s 记到 1606ms，诊断页 iframe「计时正常」
 - [ ] 真机复验：iOS 主屏 PWA 更新后「计时自检」应显示计时正常，累计/积分记录时长不再为 0（UNVERIFIED）
 
-## Arcade 0.24.3 发布批次（2026-11-29，发布候选）
+## Arcade 0.24.3 发布批次（2026-11-29，已双端发布）
 
 - [x] 修复层塔生涯首单与关页后续单、首页续读 / 生涯双入口。
 - [x] 层塔 / 黄金矿工 / 影跃 / 雪铃 / 2048 经典主动收工；2048 / 星海生涯提交；星海主动返航。
 - [x] 黄金矿工晋级移出画布，暂停与结算按钮间距统一 8px；版本链 0.24.3 / SW `studiokit-arcade-0.24.3-v1`。
-- [ ] release 门禁、独立复审与双端部署验证；设计与回滚见 `apps/arcade/DESIGN-voluntary-end.md`，证据见 `docs/arcade-life/INTEGRATION-0.24.3.md`。
+- [x] release 53/53（not full）、独立复审 APPROVE、main `96feb10`、Actions `46251386590` 全绿、双端 113/113 一致；设计与回滚见 `apps/arcade/DESIGN-voluntary-end.md`，证据见 `docs/arcade-life/INTEGRATION-0.24.3.md`。
 - [ ] 真机 / 真人复验：UNVERIFIED。
 
 ## Arcade 0.24.2 发布批次（2026-11-29，已双端发布）
@@ -430,9 +430,10 @@ Owner 在 iPhone 主屏 PWA（Cloudflare Pages）复测 0.13.2：星海/2048/俄
 
 ## Now
 
-当前已发布版本：Arcade 0.24.2 / SW `studiokit-arcade-0.24.2-v1`（2026-11-29 双端发布，main `f8a5b7c`，Actions `46227833278`，双端 112/112 一致；见 `docs/arcade-life/INTEGRATION-0.24.2.md`）。
+当前已发布版本：Arcade 0.24.3 / SW `studiokit-arcade-0.24.3-v1`（2026-11-29 双端发布，main `96feb10`，Actions `46251386590`，双端 113/113 一致；见 `docs/arcade-life/INTEGRATION-0.24.3.md`）。
 
-1. **Arcade 0.24.2 发布收尾**：release 51/51、fast-forward 推送与双端部署验证已完成；full / 真机 / 真人仍 UNVERIFIED。
+1. **Arcade 0.24.3 发布收尾**：release 53/53（not full）、独立复审 APPROVE、fast-forward 推送与双端部署验证已完成；full / 真机 / 真人仍 UNVERIFIED。
+2. **Arcade 0.24.2 发布收尾**：release 51/51、fast-forward 推送与双端部署验证已完成；full / 真机 / 真人仍 UNVERIFIED。
 2. **Arcade 0.24.0 真机 / 真人 / full 收尾**（已双端发布）：复查修正后 release 51/51、真实流程 645/645；full / 真机 / 真人仍 UNVERIFIED，不写 ALL GATES PASSED。
 2. **Arcade 0.23.0 真机 / full 收尾**（本地发布准备，未发布）：复查修正后候选 `01219c2` release 47/47 `release passed (not full)`；full / 真机 / 真人仍 UNVERIFIED。
 3. **Arcade 0.21.1 真机 / full 收尾**（已双端发布）：release 41/41、96 全量 3792/3792、首航 404/404，main `cbfeef6`，Actions `45840350943` 全绿，双端 90/90 一致；full / 真机 / 真人仍 UNVERIFIED。
