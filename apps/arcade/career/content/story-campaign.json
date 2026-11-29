@@ -1,0 +1,559 @@
+{
+  "schemaVersion": 1,
+  "contentVersion": "0.18.0",
+  "scenes": [
+    {
+      "sceneId": "c0.clue",
+      "chapterId": "C0",
+      "variant": "base",
+      "speaker": ["旁白", "信末"],
+      "paragraphs": [
+        "你翻过那件东西，背面除了 P-07，还有一个手写的地址。笔迹有些模糊，最后几个字却很清楚：折光港，旧码头。",
+        "如果你恰好经过，就把它带来。不必特地跑一趟。"
+      ],
+      "actionKind": "read-clue",
+      "actionLabel": "看看这个地址",
+      "deferLabel": "先收起来",
+      "assetKey": "c0",
+      "requireFacts": ["discovery.triggered"]
+    },
+    {
+      "sceneId": "c0.arrive",
+      "chapterId": "C0",
+      "variant": "base",
+      "speaker": ["旁白", "阿砾", "阿砾"],
+      "paragraphs": [
+        "码头正换班。吊臂慢慢转过去，机库门口有人抬头看了你一眼。",
+        "“找折光港？就是这儿。你手上那串柜号有些年头了。先别急着问，你愿意的话，可以在这儿做点熟悉的活。”",
+        "“没有入会费，也不欠谁一份工。想来就来。”"
+      ],
+      "actionKind": "introduction",
+      "actionLabel": "查看刚才那份邀请",
+      "deferLabel": "离开港口",
+      "assetKey": "c0",
+      "requireFacts": ["C0.port_seen"]
+    },
+    {
+      "sceneId": "c1.work",
+      "chapterId": "C1",
+      "variant": "base",
+      "speaker": ["阿砾", "旁白"],
+      "paragraphs": [
+        "“先把手上的活做完。别看告示板上的纸旧，工钱可是今天的。”",
+        "这份工作不难理解，港口确实需要有人完成它。你可以现在出发，也可以先回家。"
+      ],
+      "actionKind": "commission-auto",
+      "assetKey": "c1",
+      "requireFacts": ["C0.port_seen", "profession.accepted"]
+    },
+    {
+      "sceneId": "c1.handoff",
+      "chapterId": "C1",
+      "variant": "work_ship",
+      "speaker": ["阿砾", "旁白", "阿砾"],
+      "paragraphs": [
+        "“干得不错。等等，把你带回来的记录给我看一下。”",
+        "他从抽屉里找出一张泛黄的纸，将两串字符并排放在桌上。",
+        "“对上了。P-07。我以为这柜号早就没人用了。”"
+      ],
+      "routeText": "你带回的工作记录中，确实出现了相同的标记。",
+      "actionKind": "chapter-submit",
+      "actionLabel": "把记录交给阿砾",
+      "deferLabel": "稍后继续",
+      "assetKey": "c1",
+      "requireFacts": ["C0.port_seen", "profession.accepted", "route.C1.work_ship"]
+    },
+    {
+      "sceneId": "c1.handoff",
+      "chapterId": "C1",
+      "variant": "rental",
+      "speaker": ["阿砾", "旁白", "阿砾"],
+      "paragraphs": [
+        "“干得不错。等等，把你带回来的记录给我看一下。”",
+        "他从抽屉里找出一张泛黄的纸，将两串字符并排放在桌上。",
+        "“对上了。P-07。我以为这柜号早就没人用了。”"
+      ],
+      "routeText": "航报中的旧呼号和纸上的字母排列相同。",
+      "actionKind": "chapter-submit",
+      "actionLabel": "把记录交给阿砾",
+      "deferLabel": "稍后继续",
+      "assetKey": "c1",
+      "requireFacts": ["C0.port_seen", "profession.accepted", "route.C1.rental"]
+    },
+    {
+      "sceneId": "c1.handoff",
+      "chapterId": "C1",
+      "variant": "noncombat",
+      "speaker": ["阿砾", "旁白", "阿砾"],
+      "paragraphs": [
+        "“干得不错。等等，把你带回来的记录给我看一下。”",
+        "他从抽屉里找出一张泛黄的纸，将两串字符并排放在桌上。",
+        "“对上了。P-07。我以为这柜号早就没人用了。”"
+      ],
+      "routeText": "港务处送来一份经核实的副联，两份记录一致。",
+      "actionKind": "chapter-submit",
+      "actionLabel": "把记录交给阿砾",
+      "deferLabel": "稍后继续",
+      "assetKey": "c1",
+      "requireFacts": ["C0.port_seen", "profession.accepted", "route.C1.noncombat"]
+    },
+    {
+      "sceneId": "c1.handoff",
+      "chapterId": "C1",
+      "variant": "alternative",
+      "speaker": ["阿砾", "旁白", "阿砾"],
+      "paragraphs": [
+        "“干得不错。等等，把你带回来的记录给我看一下。”",
+        "他从抽屉里找出一张泛黄的纸，将两串字符并排放在桌上。",
+        "“对上了。P-07。我以为这柜号早就没人用了。”"
+      ],
+      "actionKind": "chapter-submit",
+      "actionLabel": "把记录交给阿砾",
+      "deferLabel": "稍后继续",
+      "assetKey": "c1",
+      "requireFacts": ["C0.port_seen", "profession.accepted", "route.C1.alternative"]
+    },
+    {
+      "sceneId": "c1.record",
+      "chapterId": "C1",
+      "variant": "base",
+      "speaker": ["E-7／留存文字", "阿砾"],
+      "paragraphs": [
+        "“先核对你亲眼见到的部分。别把这串信号当求救。只要有一份记录还在，事情就不必从头来过。”",
+        "“这是以前的调度员留下的。黎序也许认得这东西。你不用改行，让研究院帮忙看就好。”"
+      ],
+      "actionKind": "read-record",
+      "actionLabel": "了解记录的来历",
+      "assetKey": "c1",
+      "requireFacts": ["C1.signal_fragment"]
+    },
+    {
+      "sceneId": "c2.gap",
+      "chapterId": "C2",
+      "variant": "base",
+      "speaker": ["旁白", "黎序"],
+      "paragraphs": [
+        "晨光研究院的桌上有两张不能拼合的纸。黎序把其中一角折过来，露出同样的七号印记。",
+        "“它不像货物编号。可仅凭这一点，我不能下结论。我们需要一份能独立核实的材料。你已经做过的工作，也可能帮得上忙。”"
+      ],
+      "actionKind": "chapter-work",
+      "actionLabel": "核对现有记录",
+      "actions": [
+        { "label": "核对现有记录", "actionKind": "chapter-work" },
+        { "label": "请港务处协助", "actionKind": "assistance", "requireFacts": ["chapter.C2.route_available"] }
+      ],
+      "assetKey": "c2",
+      "requireFacts": ["C1.signal_fragment"]
+    },
+    {
+      "sceneId": "c2.decode",
+      "chapterId": "C2",
+      "variant": "research",
+      "speaker": ["旁白", "黎序"],
+      "paragraphs": [
+        "黎序将你带来的档案或晶格记录叠在一起，发现字符并不是顺序编号，而是用来确认身份的序列。",
+        "“P-07 是中继密钥，不是货物。有人把它混在正常货运里。那个人还试过停止旧警报。”"
+      ],
+      "actionKind": "chapter-submit",
+      "actionLabel": "确认解读",
+      "assetKey": "c2",
+      "requireFacts": ["C1.signal_fragment", "route.C2.research"]
+    },
+    {
+      "sceneId": "c2.decode",
+      "chapterId": "C2",
+      "variant": "mining",
+      "speaker": ["旁白", "黎序"],
+      "paragraphs": [
+        "两处生态观察留下的周期记录彼此吻合；研究组将相位与七号印记比对，发现其中的认证规律。",
+        "“P-07 是中继密钥，不是货物。有人把它混在正常货运里。那个人还试过停止旧警报。”"
+      ],
+      "actionKind": "chapter-submit",
+      "actionLabel": "确认解读",
+      "assetKey": "c2",
+      "requireFacts": ["C1.signal_fragment", "route.C2.mining"]
+    },
+    {
+      "sceneId": "c2.decode",
+      "chapterId": "C2",
+      "variant": "market",
+      "speaker": ["旁白", "黎序"],
+      "paragraphs": [
+        "贸易窗口提供的已认证材料保留了原始交接信息，黎序终于能核实这组字符的用途。",
+        "“P-07 是中继密钥，不是货物。有人把它混在正常货运里。那个人还试过停止旧警报。”"
+      ],
+      "actionKind": "chapter-submit",
+      "actionLabel": "确认解读",
+      "assetKey": "c2",
+      "requireFacts": ["C1.signal_fragment", "route.C2.market"]
+    },
+    {
+      "sceneId": "c2.decode",
+      "chapterId": "C2",
+      "variant": "alternative",
+      "speaker": ["旁白", "黎序"],
+      "paragraphs": [
+        "港务处将你的工作记录与已核验的副本合并。黎序指着重合的一段：“证据够了。剩下的我来解释。”",
+        "“P-07 是中继密钥，不是货物。有人把它混在正常货运里。那个人还试过停止旧警报。”"
+      ],
+      "actionKind": "chapter-submit",
+      "actionLabel": "确认解读",
+      "assetKey": "c2",
+      "requireFacts": ["C1.signal_fragment", "route.C2.alternative"]
+    },
+    {
+      "sceneId": "c2.record",
+      "chapterId": "C2",
+      "variant": "base",
+      "speaker": ["E-7／留存文字", "黎序"],
+      "paragraphs": [
+        "“我把密钥放在七号货柜的交接里。正常值班的人会收到它。要是控制室收不到，就让纸接着走。”",
+        "“档案把他列成失踪人员。至于他为什么这样做，先别替他写结论。月影那边还有一段对不上的时间。”"
+      ],
+      "actionKind": "read-record",
+      "actionLabel": "查看时间线",
+      "assetKey": "c2",
+      "requireFacts": ["C2.research_complete"]
+    },
+    {
+      "sceneId": "c3.clock",
+      "chapterId": "C3",
+      "variant": "base",
+      "speaker": ["黎序", "旁白"],
+      "paragraphs": [
+        "“你看，旧记录写的是货运进入后才有警报。但这里有一段独立记录，时间顺序恰好反过来。我们缺的不是更多传闻，是能够对时的东西。”",
+        "你想起港口里那些普通的工作单。只要有人把当时发生的事写下来，就有可能找到答案。"
+      ],
+      "actionKind": "chapter-work",
+      "actionLabel": "核对已有线索",
+      "actions": [
+        { "label": "核对已有线索", "actionKind": "chapter-work" },
+        { "label": "继续本职业可推进的工作", "actionKind": "chapter-work", "requireFacts": ["chapter.C3.route_available"] }
+      ],
+      "assetKey": "c3",
+      "requireFacts": ["C2.research_complete"]
+    },
+    {
+      "sceneId": "c3.verify",
+      "chapterId": "C3",
+      "variant": "explore",
+      "speaker": ["旁白", "黎序"],
+      "paragraphs": [
+        "遗迹或相位记录保存的独立时钟证实，警报在货运被正式识别之前已经开始。",
+        "“它不认识新呼号，把正常货运当成了异常目标。E-7 当时是在救人。”"
+      ],
+      "actionKind": "chapter-submit",
+      "actionLabel": "确认时间线",
+      "assetKey": "c3",
+      "requireFacts": ["C2.research_complete", "route.C3.explore"]
+    },
+    {
+      "sceneId": "c3.verify",
+      "chapterId": "C3",
+      "variant": "ecology",
+      "speaker": ["旁白", "黎序"],
+      "paragraphs": [
+        "独立观测留下的周期和记录时标提供了第二套钟表，警报与到港时间终于可以对齐。",
+        "“它不认识新呼号，把正常货运当成了异常目标。E-7 当时是在救人。”"
+      ],
+      "actionKind": "chapter-submit",
+      "actionLabel": "确认时间线",
+      "assetKey": "c3",
+      "requireFacts": ["C2.research_complete", "route.C3.ecology"]
+    },
+    {
+      "sceneId": "c3.verify",
+      "chapterId": "C3",
+      "variant": "archive",
+      "speaker": ["旁白", "黎序"],
+      "paragraphs": [
+        "交接与推演档案将时间顺序还原，最早出现的异常并不是船员的操作。",
+        "“它不认识新呼号，把正常货运当成了异常目标。E-7 当时是在救人。”"
+      ],
+      "actionKind": "chapter-submit",
+      "actionLabel": "确认时间线",
+      "assetKey": "c3",
+      "requireFacts": ["C2.research_complete", "route.C3.archive"]
+    },
+    {
+      "sceneId": "c3.verify",
+      "chapterId": "C3",
+      "variant": "alternative",
+      "speaker": ["旁白", "黎序"],
+      "paragraphs": [
+        "你的记录成为对时的基准，港务处补齐其余独立材料。黎序终于把两份时间线放在同一张纸上。",
+        "“它不认识新呼号，把正常货运当成了异常目标。E-7 当时是在救人。”"
+      ],
+      "actionKind": "chapter-submit",
+      "actionLabel": "确认时间线",
+      "assetKey": "c3",
+      "requireFacts": ["C2.research_complete", "route.C3.alternative"]
+    },
+    {
+      "sceneId": "c3.record",
+      "chapterId": "C3",
+      "variant": "base",
+      "speaker": ["E-7／留存录音", "旁白", "阿砾"],
+      "paragraphs": [
+        "“旧系统不认新船。关停没有回应。我先让还能走的船离开，再想办法。别在值班表上替我签字。”",
+        "那一格名字一直空着。你忽然明白，港口留下这些纸，不只是为了算账。",
+        "“今晚把外侧的灯先关掉吧。我们得看看旧协议还会做什么。”"
+      ],
+      "actionKind": "read-record",
+      "actionLabel": "回港口",
+      "assetKey": "c3",
+      "requireFacts": ["C3.truth_found"]
+    },
+    {
+      "sceneId": "c4.dark",
+      "chapterId": "C4",
+      "variant": "base",
+      "speaker": ["旁白", "阿砾", "黎序"],
+      "paragraphs": [
+        "港区的灯一排排熄灭。码头的声音没有停：有人在喊交班，有人把还没卸下的货挪到安全的位置。",
+        "“星塔的事先放一放。食物、照明、交通，总得有一样先恢复。做你熟悉的活，其他人会守住他们那一段。”",
+        "“旧协议与供电联动了。要让城市先稳定下来，不能只修好一个控制台。”"
+      ],
+      "actionKind": "chapter-work",
+      "actionLabel": "查看当前可做的协作",
+      "deferLabel": "稍后回来",
+      "assetKey": "c4",
+      "requireFacts": ["C3.truth_found"]
+    },
+    {
+      "sceneId": "c4.handoff",
+      "chapterId": "C4",
+      "variant": "build",
+      "speaker": ["旁白", "阿砾"],
+      "paragraphs": [
+        "检修、库存和电路底稿核对一致。施工的人终于知道该接哪条线路，不必在黑暗中猜测。",
+        "“行了，把这张交接单给值班台。接下来让他们做。”"
+      ],
+      "actionKind": "chapter-submit",
+      "actionLabel": "交接复电工作",
+      "assetKey": "c4",
+      "requireFacts": ["C3.truth_found", "route.C4.build"]
+    },
+    {
+      "sceneId": "c4.handoff",
+      "chapterId": "C4",
+      "variant": "logistics",
+      "speaker": ["旁白", "阿砾"],
+      "paragraphs": [
+        "库存与供电调度一致，车辆和货物按照新的交接顺序流动。",
+        "“行了，把这张交接单给值班台。接下来让他们做。”"
+      ],
+      "actionKind": "chapter-submit",
+      "actionLabel": "交接复电工作",
+      "assetKey": "c4",
+      "requireFacts": ["C3.truth_found", "route.C4.logistics"]
+    },
+    {
+      "sceneId": "c4.handoff",
+      "chapterId": "C4",
+      "variant": "maintenance",
+      "speaker": ["旁白", "阿砾"],
+      "paragraphs": [
+        "隐患与协调记录已经对齐，值班组可以依照同一张表恢复设备。",
+        "“行了，把这张交接单给值班台。接下来让他们做。”"
+      ],
+      "actionKind": "chapter-submit",
+      "actionLabel": "交接复电工作",
+      "assetKey": "c4",
+      "requireFacts": ["C3.truth_found", "route.C4.maintenance"]
+    },
+    {
+      "sceneId": "c4.handoff",
+      "chapterId": "C4",
+      "variant": "alternative",
+      "speaker": ["旁白", "阿砾"],
+      "paragraphs": [
+        "你的那一段工作已经交接，港务处汇总其余岗位的确认单。每个人只负责自己能承担的部分。",
+        "“行了，把这张交接单给值班台。接下来让他们做。”"
+      ],
+      "actionKind": "chapter-submit",
+      "actionLabel": "交接复电工作",
+      "assetKey": "c4",
+      "requireFacts": ["C3.truth_found", "route.C4.alternative"]
+    },
+    {
+      "sceneId": "c4.light",
+      "chapterId": "C4",
+      "variant": "base",
+      "speaker": ["旁白", "黎序", "E-7／留存文字"],
+      "paragraphs": [
+        "窗户重新亮起来。没有庆典，先是一家店开门，再是一艘船鸣笛。",
+        "“供电回来了，星塔的旧协议也完整显露。我们可以切断核心、修正许可，或者先打开人工救援通道。代价不同，没有哪一条要求你成为另一种人。”",
+        "“先让城市自己站稳，再谈星塔。”"
+      ],
+      "actionKind": "view-ending-choice",
+      "actionLabel": "了解三种办法",
+      "assetKey": "c4",
+      "requireFacts": ["C4.city_power_restored"]
+    },
+    {
+      "sceneId": "c5.choice",
+      "chapterId": "C5",
+      "variant": "base",
+      "speaker": ["阿砾"],
+      "paragraphs": [
+        "“这一次，你不用替整个港口做决定。选你愿意承担的那一段，剩下的我们一起做。”"
+      ],
+      "choices": [
+        {
+          "approach": "combat",
+          "label": "武力解除",
+          "summary": "停止旧防御核心，尽快解除危险；部分旧设施将封存，港口需要人工巡防。",
+          "actionLabel": "了解解除方案"
+        },
+        {
+          "approach": "research",
+          "label": "理性重启",
+          "summary": "修正许可信号，保留可以继续使用的基础设施；需要严格确认新规则，并留下人工复核。",
+          "actionLabel": "了解重启方案"
+        },
+        {
+          "approach": "rescue",
+          "label": "运输救援",
+          "summary": "把补给和人员送入可用通道，优先恢复安全交接；危险区暂留隔离，城市逐步接管。",
+          "actionLabel": "了解救援方案"
+        }
+      ],
+      "actionKind": "ending-choice",
+      "assetKey": "c5",
+      "requireFacts": ["C4.city_power_restored"]
+    },
+    {
+      "sceneId": "c5.combat.prelude",
+      "chapterId": "C5",
+      "approach": "combat",
+      "variant": "combat",
+      "speaker": ["阿砾"],
+      "paragraphs": [
+        "阿砾把最后一份航路确认单交给行动组：“控制核心是目标，港口里的人不是。确认好范围，再出发。”"
+      ],
+      "actionKind": "ending-start",
+      "assetKey": "c5",
+      "requireFacts": ["C4.city_power_restored", "ending.combat.selected"]
+    },
+    {
+      "sceneId": "c5.combat.result",
+      "chapterId": "C5",
+      "approach": "combat",
+      "variant": "combat",
+      "speaker": ["旁白", "黎序", "旁白"],
+      "paragraphs": [
+        "星塔的旧警报终于沉默。值班台先核实所有正常货运已在安全区域，才宣布危险解除。",
+        "“有些资料以后再也读不到了。不过能留下的，我们已经留下。以后这片区域由人值守。”",
+        "夜里，巡防队换上新的值班表。阿砾在机库门口摆了把椅子，等着下一班人回来。你听见两声短促的汽笛，不是警报，是平安到港的确认。旧星塔被划入隔离区，港口没有因此失去生活。E-7 的那份记录被归档，空格仍留着。"
+      ],
+      "actionKind": "ending-result",
+      "actionLabel": "回到港口",
+      "deferLabel": "看看你的经历",
+      "assetKey": "end-combat",
+      "requireFacts": ["C5.star_tower_resolved", "ending.combat"]
+    },
+    {
+      "sceneId": "c5.research.prelude",
+      "chapterId": "C5",
+      "approach": "research",
+      "variant": "research",
+      "speaker": ["黎序"],
+      "paragraphs": [
+        "黎序把修订过的识别规则放在桌上：“先验证，再启用。任何一次不确定，都允许人停下来复核。”"
+      ],
+      "actionKind": "ending-start",
+      "assetKey": "c5",
+      "requireFacts": ["C4.city_power_restored", "ending.research.selected"]
+    },
+    {
+      "sceneId": "c5.research.result",
+      "chapterId": "C5",
+      "approach": "research",
+      "variant": "research",
+      "speaker": ["旁白", "阿砾", "旁白"],
+      "paragraphs": [
+        "新的许可信号通过复核，星塔第一次将现代货运标为正常。旧警报停止，港区逐步恢复自动协助。",
+        "“这次要是它看不懂，先问人。别再自作主张。”",
+        "研究院把新旧两份记录并排保存，没有把旧错误从档案里抹掉。下一艘货船顺利进港，船员仍向值班台报平安。黎序在新流程最上方写下人工接管的办法。你回到码头时，窗户里的灯还亮着，E-7 的原始交接副联也有了正式的位置。"
+      ],
+      "actionKind": "ending-result",
+      "actionLabel": "回到港口",
+      "deferLabel": "看看你的经历",
+      "assetKey": "end-research",
+      "requireFacts": ["C5.star_tower_resolved", "ending.research"]
+    },
+    {
+      "sceneId": "c5.rescue.prelude",
+      "chapterId": "C5",
+      "approach": "rescue",
+      "variant": "rescue",
+      "speaker": ["阿砾"],
+      "paragraphs": [
+        "值班台标记了仍可用的通道。阿砾提醒行动组：“先把人和必需品接过去。那座塔可以慢慢处理。”"
+      ],
+      "actionKind": "ending-start",
+      "assetKey": "c5",
+      "requireFacts": ["C4.city_power_restored", "ending.rescue.selected"]
+    },
+    {
+      "sceneId": "c5.rescue.result",
+      "chapterId": "C5",
+      "approach": "rescue",
+      "variant": "rescue",
+      "speaker": ["旁白", "黎序", "旁白"],
+      "paragraphs": [
+        "补给与人工调度完成交接，旧警报再也不能阻断城市的基本运转。危险区域保持隔离，港区恢复自主协调。",
+        "“旧系统还不是我们想要的样子，但现在它不能替整座城做决定。”",
+        "码头重新贴出纸质班次表，熟悉的人名回到各自的位置。车队与货船按人工确认陆续通行。没有人要求你接下一张工单。阿砾留了一盏灯，告诉你什么时候回来都可以。E-7 曾经留下的交接办法，如今成了日常的一部分。"
+      ],
+      "actionKind": "ending-result",
+      "actionLabel": "回到港口",
+      "deferLabel": "看看你的经历",
+      "assetKey": "end-rescue",
+      "requireFacts": ["C5.star_tower_resolved", "ending.rescue"]
+    },
+    {
+      "sceneId": "epilogue",
+      "chapterId": "EPILOGUE",
+      "approach": "combat",
+      "variant": "combat",
+      "speaker": ["旁白", "阿砾"],
+      "paragraphs": [
+        "你第一次来时，只带着一个不起眼的印记。后来有了工作、有了熟悉的人，也有了些说得出口的故事。今天不必再做什么。港口的灯依然亮着。",
+        "“下次来，记得先坐会儿。”"
+      ],
+      "actionKind": "free-life",
+      "assetKey": "end-combat",
+      "requireFacts": ["C5.star_tower_resolved", "ending.combat"]
+    },
+    {
+      "sceneId": "epilogue",
+      "chapterId": "EPILOGUE",
+      "approach": "research",
+      "variant": "research",
+      "speaker": ["旁白", "阿砾"],
+      "paragraphs": [
+        "你第一次来时，只带着一个不起眼的印记。后来有了工作、有了熟悉的人，也有了些说得出口的故事。今天不必再做什么。港口的灯依然亮着。",
+        "“下次来，记得先坐会儿。”"
+      ],
+      "actionKind": "free-life",
+      "assetKey": "end-research",
+      "requireFacts": ["C5.star_tower_resolved", "ending.research"]
+    },
+    {
+      "sceneId": "epilogue",
+      "chapterId": "EPILOGUE",
+      "approach": "rescue",
+      "variant": "rescue",
+      "speaker": ["旁白", "阿砾"],
+      "paragraphs": [
+        "你第一次来时，只带着一个不起眼的印记。后来有了工作、有了熟悉的人，也有了些说得出口的故事。今天不必再做什么。港口的灯依然亮着。",
+        "“下次来，记得先坐会儿。”"
+      ],
+      "actionKind": "free-life",
+      "assetKey": "end-rescue",
+      "requireFacts": ["C5.star_tower_resolved", "ending.rescue"]
+    }
+  ]
+}
