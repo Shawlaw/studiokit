@@ -3,6 +3,21 @@
   "project": "StudioKit",
   "tasks": [
     {
+      "id": "T160",
+      "title": "Arcade 0.24.4 跨职业入口闭环与统一行动授权",
+      "kind": "agent",
+      "status": "GATE_PASSED",
+      "dependsOn": ["T159"],
+      "ownerAuthorizationRequired": false,
+      "acceptance": [
+        "统一 action intent / 只读 resolver，读信不接受且 returnTo 不越权",
+        "后接受职业拥有独立首次到港，拒绝/关闭恢复原信箱条目",
+        "不新增 key/store/schema，不修改真实目标/奖励/前置/存档 ID",
+        "独立复审 APPROVE，未 push/发布"
+      ],
+      "evidence": "base a67eed9；候选 1450d0d；纯 Node 门禁 19/19、40/40+240/240、439/439、10/10、142/142、49/49；career_flow_e2e --crossover-only 239/239；career_cross_profession_arrival 10/10。Reviewer 首轮 1 Major/2 Minor，修复后增量 APPROVE。release/full/真机 NOT_RUN。见 docs/arcade-life/INTEGRATION-0.24.4.md。"
+    },
+    {
       "id": "T153",
       "title": "Arcade 0.24.1 fast-forward 合入 main 并双端发布",
       "kind": "agent",

@@ -4,6 +4,7 @@
 
 | ID | 类型 | 任务 | 状态 | 依赖 | 备注 |
 |---|---|---|---|---|---|
+| T160 | agent | Arcade 0.24.4 跨职业入口闭环与统一行动授权 | GATE_PASSED | T159 | 统一 action intent / 只读 resolver，后接受职业独立首次到港与邀请返回上下文；候选 `1450d0d`，纯 Node 门禁全绿，crossover 239/239，跨职业到港 10/10，Reviewer 增量 APPROVE；未 push/发布，release/full/真机 NOT_RUN。证据见 `docs/arcade-life/INTEGRATION-0.24.4.md`。 |
 | T159 | agent | Arcade 0.24.3 fast-forward 合入 main 并双端发布 | DONE | T158 | Owner 明确授权 `PUBLISH_TO_MAIN`（本轮「都弄完测完了你就发版吧」）；release 53/53 PASS（not full，2954.713s），独立复审 APPROVE；fast-forward main `96feb10`，Actions `46251386590` 五个作业全绿，verify_deploy 113/113，双端 Chromium 0.24.3、16 卡、零溢出、零 console error。证据见 `docs/arcade-life/INTEGRATION-0.24.3.md`。 |
 | T158 | agent | 五款游戏主动收尾与黄金矿工误触修复 | DONE | T157 | 层塔、黄金矿工、影跃、雪铃、2048 经典局可暂停收工，星海可返航结算；2048 / 星海生涯达标可提交委托，2048 胜利退出也会提交。黄金矿工画布按钮移除，晋级改到暂停页。主动收尾门禁 46/46，冒烟 120/120，紧凑触控 18/18，生涯端到端 658/658，三款六阶委托夹具全通过，静态门禁 45/45。本地修改，待发布；full / 真机未验证。 |
 | T157 | agent | 修复首页续读来信与旧港生涯同时显示 | DONE | T156 | 建档后旧信续读提示收起，真正未读的来信仍可打开。复现了已建档与待投递旧信同时存在的情况。入口测试 72/72，生涯端到端 658/658，街机冒烟 119/119，覆盖关闭字条后回焦和刷新可见性。静态校验与构建通过。本地修改，待发布。 |
