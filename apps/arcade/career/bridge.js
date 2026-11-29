@@ -5348,6 +5348,23 @@
     });
   }
 
+  /** 身份建立后只公开“首次接受来源”；未建立身份时仍可展示首次发现的那封信。 */
+  function publicOriginGame(state) {
+    if (!isObject(state)) return null;
+    var rows = isObject(state.professionProgress) ? state.professionProgress : null;
+    var accepted = rows ? Object.keys(rows).filter(function (id) {
+      var row = isObject(rows[id]) ? rows[id] : null;
+      return row && ['accepted', 'developed', 'completed'].indexOf(row.state) >= 0;
+    }) : [];
+    if (!accepted.length) return typeof state.firstSourceGame === 'string' && state.firstSourceGame ? state.firstSourceGame : null;
+    var origin = typeof state.acceptedOriginGameId === 'string' ? state.acceptedOriginGameId : '';
+    if (!origin) return null;
+    var catalog = careerCatalog();
+    var game = Array.isArray(catalog.games) ? catalog.games.find(function (row) { return row && row.gameId === origin; }) : null;
+    if (!game || !Array.isArray(game.professions) || !game.professions.some(function (id) { return accepted.indexOf(id) >= 0; })) return null;
+    return origin;
+  }
+
   /** 身份建立后，首源叙事只能映射到已接受职业；尚未建立身份时允许首封来信引导。 */
   function sourceGameCanBeShown(state, sourceGame) {
     if (!isObject(state) || typeof sourceGame !== 'string' || !sourceGame) return false;
@@ -5380,7 +5397,7 @@
       function () {
         var state = currentStateSnapshot();
         if (!isObject(state)) return null;
-        var sourceGame = typeof state.firstSourceGame === 'string' ? state.firstSourceGame : '';
+        var sourceGame = publicOriginGame(state);
         if (!sourceGame || !sourceGameCanBeShown(state, sourceGame)) return null;
         var chapter = internal.chapterContent;
         if (!isObject(chapter) || !Array.isArray(chapter.origins)) return null;
@@ -5419,12 +5436,23 @@
       function () {
         var state = currentStateSnapshot();
         if (!isObject(state)) return null;
+        var progressRows = isObject(state.professionProgress) ? state.professionProgress : {};
+        var acceptedCount = Object.keys(progressRows).filter(function (id) {
+          var row = isObject(progressRows[id]) ? progressRows[id] : null;
+          return row && ['accepted', 'developed', 'completed'].indexOf(row.state) >= 0;
+        }).length;
+        var publicGame = publicOriginGame(state);
+        if (acceptedCount && !publicGame) return null;
         var clue = null;
-        if (typeof state.firstClueId === 'string' && state.firstClueId) clue = findClue(state.firstClueId);
-        if (!clue && typeof state.firstSourceGame === 'string' && state.firstSourceGame) clue = firstClueForGame(state.firstSourceGame);
+        if (acceptedCount) {
+          clue = firstClueForGame(publicGame);
+        } else {
+          if (typeof state.firstClueId === 'string' && state.firstClueId) clue = findClue(state.firstClueId);
+          if (!clue && typeof state.firstSourceGame === 'string' && state.firstSourceGame) clue = firstClueForGame(state.firstSourceGame);
+        }
         if (!clue) return null;
-        var shownSource = typeof clue.gameId === 'string' && clue.gameId ? clue.gameId
-          : (typeof state.firstSourceGame === 'string' ? state.firstSourceGame : '');
+        var shownSource = acceptedCount ? publicGame : (typeof clue.gameId === 'string' && clue.gameId ? clue.gameId
+          : (typeof state.firstSourceGame === 'string' ? state.firstSourceGame : ''));
         if (!sourceGameCanBeShown(state, shownSource)) return null;
         var entryRouter = readGlobal('entryRouter');
         if (!entryRouter || typeof entryRouter.entryForClue !== 'function') return null;

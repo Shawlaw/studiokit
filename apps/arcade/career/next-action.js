@@ -810,7 +810,18 @@
       return { kind: 'no-action', reason: text(get(route, 'reason'), 'ending-unavailable') };
     }
     var kind = normalizedKind(get(action, 'kind'));
-    if (kind === 'ending-submit') return { kind: 'no-action', reason: 'ending-submit-not-in-union', action: action };
+    /* reducer 的 ending-submit 是终局 run 已达标但尚未提交；union 用 ending-resume
+       表示该状态，真实提交仍由既有 ending 生命周期在暂停页完成。 */
+    if (get(action, 'kind') === 'ending-submit') {
+      return {
+        kind: 'ending-resume',
+        ids: isObject(get(action, 'ids')) ? get(action, 'ids') : route,
+        action: Object.assign({}, action, {
+          kind: 'ending-resume',
+          label: text(get(action, 'label'), '提交星塔结果'),
+        }),
+      };
+    }
     if (kind === 'return-to') return { kind: 'no-action', reason: 'return-requested', action: action };
     if (!kind) return { kind: 'no-action', reason: 'ending-unavailable', action: action };
     return { kind: kind, ids: isObject(get(action, 'ids')) ? get(action, 'ids') : route, action: action };
@@ -891,6 +902,7 @@
     var authorized;
     try { authorized = intent.authorize(normalized.intent, authCtx); } catch (err) { return fail('invalid-input'); }
     if (!authorized || authorized.ok !== true || authorized.allowed !== true) return fail(text(get(authorized, 'reason'), 'unauthorized'));
+    var actionLabel = text(get(isObject(selected.action) ? selected.action : {}, 'label'), '');
     var result = kind === 'ending-start'
       ? {
         requiredIds: ['approach'],
@@ -898,7 +910,7 @@
         endingId: endingId,
         commissionId: commissionId,
         gameId: validId(get(get(authorized, 'intent'), 'gameId')) ? get(get(authorized, 'intent'), 'gameId') : gameId,
-        label: text(get(route, 'label'), '走完「' + endingId + '」这条路'),
+        label: actionLabel || text(get(route, 'label'), '走完「' + endingId + '」这条路'),
         deferLabel: '先返回旧港',
       }
       : {
@@ -909,7 +921,7 @@
         runId: runId,
         ticketId: ticketId,
         gameId: validId(get(get(authorized, 'intent'), 'gameId')) ? get(get(authorized, 'intent'), 'gameId') : gameId,
-        label: text(get(route, 'label'), '继续「' + endingId + '」这条路'),
+        label: actionLabel || text(get(route, 'label'), '继续「' + endingId + '」这条路'),
         deferLabel: '先返回旧港',
       };
     result.returnable = returnable;

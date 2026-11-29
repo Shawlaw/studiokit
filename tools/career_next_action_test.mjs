@@ -521,6 +521,37 @@ test('ENDING-03 在途终局只恢复，票据错配不恢复；完成只读原�
   assert.equal(receiptResult.approach, 'combat');
 });
 
+test('ENDING-03b 终局 ready-to-submit 映射为 union 内 ending-resume 且不丢票据', () => {
+  const readyRun = run({
+    runId: 'run-ending-ready',
+    ticketId: 'ticket-ending-ready',
+    commissionId: ENDING_COMBAT,
+    gameId: 'star-raid',
+    status: 'ready-to-submit',
+  });
+  const readyRoute = endingRouteFor('combat', {
+    state: 'ready-to-submit',
+    action: {
+      kind: 'ending-submit',
+      status: 'available',
+      available: true,
+      requiredIds: ['careerId', 'endingId', 'runId', 'ticketId'],
+      ids: { runId: 'run-ending-ready', ticketId: 'ticket-ending-ready' },
+      label: '提交星塔结果',
+    },
+  });
+  const action = assertAction(nextAction.resolve(baseInput({
+    kind: 'ending-resume',
+    approach: 'combat',
+    endingRoute: readyRoute,
+    continuations: { ok: true, careerId: CAREER, runs: [readyRun] },
+  })), 'ending-resume', 'ending ready-to-submit');
+  assert.equal(action.runId, 'run-ending-ready');
+  assert.equal(action.ticketId, 'ticket-ending-ready');
+  assert.equal(action.approach, 'combat');
+  assert.equal(action.label, '提交星塔结果');
+});
+
 /* ------------------------------------------------------------------ *
  * 幂等 / 独立 / 兼容 / 返回元数据 / 纯函数
  * ------------------------------------------------------------------ */
