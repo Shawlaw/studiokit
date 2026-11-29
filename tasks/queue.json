@@ -3,6 +3,21 @@
   "project": "StudioKit",
   "tasks": [
     {
+      "id": "T162",
+      "title": "Arcade 0.24.6 恢复、加载与错误反馈稳定性",
+      "kind": "agent",
+      "status": "GATE_PASSED",
+      "dependsOn": ["T161"],
+      "ownerAuthorizationRequired": false,
+      "acceptance": [
+        "纯 loader/migration/error-code 模块不写存储或奖励",
+        "bridge/town 实际装载并提供失败原因与可执行重试",
+        "validate_site/PWA/恢复矩阵与关键浏览器门禁通过，NOT_RUN 不冒充 PASS",
+        "独立复审 APPROVE，未 push/发布"
+      ],
+      "evidence": "候选 3098af0；validate_site PASS、PWA 18/18、loader 19/19、migration 26/26、errors 33/33、recovery 276/276（E01–E07 映射专项 NOT_RUN）、full flow 658/658、crossover 239/239。Reviewer 三轮后 APPROVE。release/full profile/真机 NOT_RUN。见 docs/arcade-life/INTEGRATION-0.24.6.md。"
+    },
+    {
       "id": "T161",
       "title": "Arcade 0.24.5 主线行动、终局路线与起源披露收口",
       "kind": "agent",
