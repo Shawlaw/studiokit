@@ -1,7 +1,7 @@
-# Arcade 首页来信弹窗修复（未发布）
+# Arcade 0.24.2 首页来信弹窗修复
 
 - 基线：已发布 0.24.1，`main` 提交 `1b8ebce`
-- 候选版本：0.24.2 / SW `studiokit-arcade-0.24.2-v1`；本地未发布，线上仍为 0.24.1
+- 版本：0.24.2 / SW `studiokit-arcade-0.24.2-v1`；2026-11-29 已双端发布，发布提交 `f8a5b7c`
 - 契约：[`ADR-interfaces.md`](../../docs/arcade-life/ADR-interfaces.md) §24
 - 验证：[`INTEGRATION-0.24.2.md`](../../docs/arcade-life/INTEGRATION-0.24.2.md)
 

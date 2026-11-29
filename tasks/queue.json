@@ -2576,7 +2576,22 @@
         "版本链统一为 0.24.2 / SW studiokit-arcade-0.24.2-v1；不新增 key / store / schema，不改经典玩法",
         "生涯流程、冒烟、PWA 更新/离线、叙事与静态门禁通过；文档和任务记录同步"
       ],
-      "evidence": "生涯流程 621/621、冒烟 119/119、PWA 更新 11/11、离线 18/18；被动入口 71/71、信箱 56/56、叙事视角 30/30、叙事内容 628/628、首封信 5/5、版本基线 78/78、职业扩展 92/92；validate/build/check_readme_links/node --check/git diff --check 全过。独立复审无 Blocker/Major。证据见 docs/arcade-life/INTEGRATION-0.24.2.md。本地未发布，未 push；真机与 full UNVERIFIED。"
+      "evidence": "生涯流程 621/621、冒烟 119/119、PWA 更新 11/11、离线 18/18；被动入口 71/71、信箱 56/56、叙事视角 30/30、叙事内容 628/628、首封信 5/5、版本基线 78/78、职业扩展 92/92；validate/build/check_readme_links/node --check/git diff --check 全过。独立复审无 Blocker/Major。已由 T155 双端发布；真机与 full UNVERIFIED。"
+    },
+    {
+      "id": "T155",
+      "title": "Arcade 0.24.2 fast-forward 合入 main 并双端发布",
+      "kind": "agent",
+      "status": "DONE",
+      "dependsOn": ["T154"],
+      "ownerAuthorizationRequired": true,
+      "acceptance": [
+        "release 门禁通过后 fast-forward 合并并推送 main",
+        "Actions 的构建、静态门禁、GitHub Pages、Cloudflare Pages 与双端校验全部成功",
+        "本地 verify_deploy 与双端 Chromium 验证 Arcade 0.24.2",
+        "本地 main 与功能分支更新到发布提交"
+      ],
+      "evidence": "Owner 明确授权 PUBLISH_TO_MAIN。release 51/51（not full，2902.738s）；fast-forward main f8a5b7c；Actions 46227833278 五个作业全绿；verify_deploy 112/112；双端 Chromium 0.24.2、16 卡、零溢出、零 console error。证据见 docs/arcade-life/INTEGRATION-0.24.2.md。"
     }
   ]
 }

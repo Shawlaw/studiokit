@@ -3,7 +3,9 @@
 - 版本链：0.24.2 / SW `studiokit-arcade-0.24.2-v1`
 - 基线：已发布 0.24.1，`main` 提交 `1b8ebce`
 - 设计 / 回滚：[`DESIGN-letter-home.md`](../../apps/arcade/DESIGN-letter-home.md)
-- 状态：本地候选，未发布；未获 `OWNER_AUTHORIZATION: PUBLISH_TO_MAIN`，未 push、未部署
+- 状态：已双端发布；Owner 明确授权 `OWNER_AUTHORIZATION: PUBLISH_TO_MAIN`
+- 发布提交：`f8a5b7c`（main）
+- [Actions `46227833278`](https://github.com/Shawlaw/studiokit/actions/runs/46227833278)：Validate and build、Arcade static gates、Deploy GitHub Pages、Deploy Cloudflare Pages、Verify both deployments 全部成功
 
 ## 1. 修复范围
 
@@ -38,6 +40,7 @@
 | `career_profession_extension_test` | 92/92 |
 | `validate_site.py` / `build_site.py` / `check_readme_links.py` | PASS |
 | `node --check` / `git diff --check` | PASS |
+| `arcade_run_all_gates.py --profile release` | 首轮 50/51（测试脚本误删 URL 快照变量）；补回后最终 **51/51 PASS**，2902.738s，`release passed (not full)` |
 
 ## 4. 独立复审
 
@@ -45,8 +48,13 @@
 - 第二轮发现已入港接受邀请后的回焦、普通游戏页降级范围、深链失败提示与半套 CSS 问题；已逐项修复。
 - 最终只读复审：无 Blocker / Major；未运行长测，长测结果以本表为准。
 
-## 5. 未验证项
+## 5. 部署验证
 
-- 未运行 release / full 聚合门禁，不宣称 `ALL GATES PASSED`。
-- 未推送、未合并 main、未发布；线上最近版本仍为 0.24.1。
+- 已 fast-forward 合并并推送 `main`：`1b8ebce..f8a5b7c`。
+- 本地 `verify_deploy.py`：**112/112** 文件在 GitHub Pages 与 Cloudflare Pages 逐字节一致；Arcade 0.24.2、Badge 2.2.1、Venue 0.2.0。
+- 两端线上 Chromium：首页版本 0.24.2、16 张游戏卡、来信按钮存在、无横向溢出、零 console error。
+
+## 6. 未验证项
+
+- release profile 通过但 `fully_passed: false`；未运行 full，不宣称 `ALL GATES PASSED`。
 - iOS / Android 真机触控、PWA 实机升级与真人试玩：UNVERIFIED。
