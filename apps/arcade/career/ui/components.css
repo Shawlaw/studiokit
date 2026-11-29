@@ -1,5 +1,5 @@
 /*
- * Arcade 0.23 T11 — scoped career UI components.
+ * Arcade 0.25.0 D02 — scoped career UI components (0.23-compatible).
  * Every selector is rooted in .ac-career-ui except the explicitly permitted
  * html.ac-career-ui-scroll-lock state class (ADR §5.1). No host theme overrides.
  */
@@ -44,9 +44,10 @@ html.ac-career-ui-scroll-lock body {
   margin: 0;
 }
 
-.ac-career-ui button {
-  min-width: 44px;
-  min-height: 44px;
+.ac-career-ui button,
+.ac-career-ui [role="button"] {
+  min-width: var(--ac-career-ui-touch-size);
+  min-height: var(--ac-career-ui-touch-size);
   padding: 10px 12px;
   border: 0;
   border-radius: var(--ac-career-ui-action-radius);
@@ -56,6 +57,12 @@ html.ac-career-ui-scroll-lock body {
   line-height: inherit;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
+}
+
+.ac-career-ui summary {
+  min-width: var(--ac-career-ui-touch-size);
+  min-height: var(--ac-career-ui-touch-size);
+  cursor: pointer;
 }
 
 .ac-career-ui button:disabled {
@@ -98,7 +105,7 @@ html.ac-career-ui-scroll-lock body {
   overflow: hidden;
   border: var(--ac-career-ui-line-width) solid var(--ac-career-ui-border);
   border-radius: var(--ac-career-ui-panel-radius);
-  background: var(--ac-career-ui-bg);
+  background: var(--ac-career-ui-shell);
   box-shadow: var(--ac-career-ui-panel-shadow);
   font-size: var(--ac-career-ui-font-body-size);
   line-height: var(--ac-career-ui-font-body-leading);
@@ -116,7 +123,7 @@ html.ac-career-ui-scroll-lock body {
 .ac-career-ui__title {
   flex: 1 1 auto;
   min-width: 0;
-  color: var(--ac-career-ui-gold-light);
+  color: var(--ac-career-ui-title);
   font-size: var(--ac-career-ui-font-h1-size);
   font-weight: var(--ac-career-ui-font-weight-heading);
   line-height: var(--ac-career-ui-font-h1-leading);
@@ -229,7 +236,7 @@ html.ac-career-ui-scroll-lock body {
 
 .ac-career-ui__caption,
 .ac-career-ui__muted {
-  color: var(--ac-career-ui-muted);
+  color: var(--ac-career-ui-secondary);
   font-size: var(--ac-career-ui-font-caption-size);
   line-height: var(--ac-career-ui-font-caption-leading);
 }
@@ -260,7 +267,7 @@ html.ac-career-ui-scroll-lock body {
   min-width: 0;
   border-radius: var(--ac-career-ui-radius);
   padding: var(--ac-career-ui-space-3);
-  background: var(--ac-career-ui-surface);
+  background: var(--ac-career-ui-card);
 }
 
 .ac-career-ui__score {
@@ -322,7 +329,7 @@ html.ac-career-ui-scroll-lock body {
 
 .ac-career-ui button.ac-career-ui__action--primary {
   border-color: transparent;
-  background: var(--ac-career-ui-gold);
+  background: var(--ac-career-ui-primary);
   color: var(--ac-career-ui-on-gold);
 }
 
@@ -357,7 +364,7 @@ html.ac-career-ui-scroll-lock body {
   min-height: 44px;
   padding: var(--ac-career-ui-space-1) 0;
   border: 0;
-  border-radius: 0;
+  border-radius: var(--ac-career-ui-action-radius);
   background: transparent;
   color: inherit;
   line-height: inherit;
@@ -386,7 +393,7 @@ html.ac-career-ui-scroll-lock body {
   min-width: 0;
   border-radius: var(--ac-career-ui-radius);
   padding: var(--ac-career-ui-space-4);
-  background: var(--ac-career-ui-story);
+  background: var(--ac-career-ui-paper);
 }
 
 .ac-career-ui__letter h2 {
@@ -665,6 +672,157 @@ html.ac-career-ui-scroll-lock body {
   overflow-wrap: anywhere;
 }
 
+/* 0.25 story surfaces. These classes only add presentation; scene selection,
+   chapter progress and ending confirmation remain owned by the real adapters. */
+.ac-career-ui__story-eyebrow {
+  color: var(--ac-career-ui-primary);
+  font-size: var(--ac-career-ui-font-caption-size);
+  font-weight: var(--ac-career-ui-font-weight-action);
+  line-height: var(--ac-career-ui-font-caption-leading);
+}
+
+.ac-career-ui__story-summary {
+  min-width: 0;
+  color: var(--ac-career-ui-text);
+  overflow-wrap: anywhere;
+}
+
+.ac-career-ui__scene {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: var(--ac-career-ui-action-radius);
+  background: var(--ac-career-ui-stage);
+}
+
+.ac-career-ui__scene img,
+.ac-career-ui__scene svg {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+}
+
+.ac-career-ui__scene img {
+  aspect-ratio: 8 / 3;
+  object-fit: contain;
+}
+
+.ac-career-ui__scene-caption {
+  padding-top: var(--ac-career-ui-space-2);
+  color: var(--ac-career-ui-secondary);
+  font-size: var(--ac-career-ui-font-caption-size);
+  line-height: var(--ac-career-ui-font-caption-leading);
+}
+
+.ac-career-ui__chapter {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ac-career-ui-space-3);
+  min-width: 0;
+}
+
+.ac-career-ui__chapter-speaker {
+  color: var(--ac-career-ui-primary);
+  font-weight: var(--ac-career-ui-font-weight-strong);
+}
+
+.ac-career-ui__chapter-paragraphs {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ac-career-ui-space-2);
+  min-width: 0;
+}
+
+.ac-career-ui__chapter-paragraphs p {
+  color: var(--ac-career-ui-text);
+}
+
+.ac-career-ui__chapter-card {
+  min-width: 0;
+  border-radius: var(--ac-career-ui-radius);
+  padding: var(--ac-career-ui-space-4);
+  background: var(--ac-career-ui-card);
+}
+
+.ac-career-ui__ending-choices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ac-career-ui-space-2);
+  min-width: 0;
+}
+
+.ac-career-ui__ending-choice {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  align-items: start;
+  gap: var(--ac-career-ui-space-3);
+  min-width: 0;
+  min-height: var(--ac-career-ui-touch-size);
+  border: var(--ac-career-ui-line-width) solid var(--ac-career-ui-divider);
+  border-radius: var(--ac-career-ui-radius);
+  padding: var(--ac-career-ui-space-3);
+  background: var(--ac-career-ui-card);
+  cursor: pointer;
+}
+
+.ac-career-ui__ending-choice:focus-within {
+  outline: var(--ac-career-ui-focus-width) solid var(--ac-career-ui-title);
+  outline-offset: var(--ac-career-ui-focus-offset);
+}
+
+.ac-career-ui__ending-choice:has(input:checked) {
+  border-color: var(--ac-career-ui-primary);
+}
+
+.ac-career-ui__ending-choice input {
+  width: 20px;
+  height: 20px;
+  margin: 2px 0 0;
+  accent-color: var(--ac-career-ui-primary);
+}
+
+.ac-career-ui__ending-choice-title {
+  display: block;
+  color: var(--ac-career-ui-title);
+  font-size: var(--ac-career-ui-font-h3-size);
+  font-weight: var(--ac-career-ui-font-weight-heading);
+  line-height: var(--ac-career-ui-font-h3-leading);
+}
+
+.ac-career-ui__ending-choice-cost {
+  display: block;
+  margin-top: var(--ac-career-ui-space-1);
+  color: var(--ac-career-ui-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.ac-career-ui button.ac-career-ui__ending-confirm {
+  width: 100%;
+  margin-top: var(--ac-career-ui-space-2);
+}
+
+.ac-career-ui__journal-entry {
+  min-width: 0;
+  padding-bottom: var(--ac-career-ui-space-3);
+  color: var(--ac-career-ui-text);
+  overflow-wrap: anywhere;
+}
+
+.ac-career-ui__journal-entry:last-child {
+  padding-bottom: 0;
+}
+
+.ac-career-ui__journal-date {
+  display: block;
+  margin-bottom: var(--ac-career-ui-space-1);
+  color: var(--ac-career-ui-secondary);
+  font-size: var(--ac-career-ui-font-caption-size);
+  line-height: var(--ac-career-ui-font-caption-leading);
+}
+
 @keyframes ac-career-ui-overlay-in {
   from { opacity: 0; }
   to { opacity: 1; }
@@ -710,7 +868,8 @@ html.ac-career-ui-scroll-lock body {
   }
 
   .ac-career-ui .harbor {
-    height: 64px;
+    max-height: 64px;
+    object-fit: contain;
   }
 
   .ac-career-ui__footer {

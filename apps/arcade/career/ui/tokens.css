@@ -1,5 +1,5 @@
 /*
- * Arcade 0.23 T11 — career UI local tokens.
+ * Arcade 0.25.0 D02 — career UI local tokens (0.23-compatible aliases).
  * Contract: docs/arcade-life/ADR-0.23-ui.md §5.
  * Every custom property is scoped to .ac-career-ui; host game themes are untouched.
  */
@@ -14,6 +14,16 @@
   --ac-career-ui-gold: #d6b477;
   --ac-career-ui-gold-light: #e6d4ac;
   --ac-career-ui-on-gold: #1c1917;
+
+  /* 0.25 semantic names; the 0.23 names above remain source-compatible. */
+  --ac-career-ui-shell: #171b21;
+  --ac-career-ui-card: #20252c;
+  --ac-career-ui-paper: #292822;
+  --ac-career-ui-primary: #d6b477;
+  --ac-career-ui-title: #e6d4ac;
+  --ac-career-ui-text: #e5e7eb;
+  --ac-career-ui-secondary: #aeb6c2;
+  --ac-career-ui-divider: rgba(255, 255, 255, .125);
   --ac-career-ui-success: #6ee7b7;
   --ac-career-ui-danger: #f3a49a;
   --ac-career-ui-radius: 10px;
@@ -55,7 +65,7 @@
   --ac-career-ui-panel-radius: 16px;
   --ac-career-ui-action-radius: 8px;
   --ac-career-ui-tabs-radius: 10px;
-  --ac-career-ui-tab-radius: 7px;
+  --ac-career-ui-tab-radius: 8px;
   --ac-career-ui-tabs-pad: 3px;
   --ac-career-ui-tabs-gap: 3px;
   --ac-career-ui-tools-gap-narrow: 4px;
@@ -64,7 +74,7 @@
   --ac-career-ui-tool-font-size: 12px;
   --ac-career-ui-tool-pad: 8px;
   --ac-career-ui-tool-gap: 4px;
-  --ac-career-ui-harbor-radius: 6px;
+  --ac-career-ui-harbor-radius: 8px;
   --ac-career-ui-line-width: 1px;
   --ac-career-ui-touch-size: 44px;
   --ac-career-ui-icon-size: 24px;
