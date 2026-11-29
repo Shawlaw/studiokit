@@ -897,30 +897,42 @@
     const nextId = idText(next && next.commissionId);
     const row = portFindCommission(view, nextId);
     const actionIntent = isObject(story.actionIntent) ? story.actionIntent : null;
+    const actionV2 = isObject(story.nextActionV2) && story.nextActionV2.kind !== 'no-action' ? story.nextActionV2 : null;
     const actionStatus = cleanText(story.actionStatus);
-    const continuing = !!continuations[nextId] || ['issued', 'active', 'ready-to-submit'].indexOf(actionStatus) >= 0;
+    const continuing = !!continuations[nextId] || ['issued', 'active', 'ready-to-submit'].indexOf(actionStatus) >= 0
+      || (!!actionV2 && ['commission-resume', 'commission-submit'].indexOf(actionV2.kind) >= 0);
     const commission = commissionOf(context);
     const alternative = portAlternativeTexts(story);
-    const title = cleanText(narrative.storyTitle) || cleanText(next && next.label) || cleanText(row && row.title);
+    const title = cleanText(narrative.storyTitle) || cleanText(actionV2 && actionV2.label) || cleanText(next && next.label) || cleanText(row && row.title);
     /* 摘要必须与当前动作同源：替代路线说明只在没有真实委托摘要时兜底，
        避免出现「动作是外堤清障、摘要却讲另一单」的错位文案。 */
     const summary = cleanText(narrative.storySummary)
       || cleanText(row && row.summary)
       || cleanText(row && row.objectiveText)
       || (alternative && alternative.offer);
-    const action = nextId && (!commission || typeof commission.start !== 'function')
-      ? null
-      : (nextId ? {
-          id: 'port-story-' + nextId,
-          label: continuing ? continuationLabel(row) : (cleanText(next && next.label) || '继续这段故事'),
-          kind: 'primary',
-          onClick: () => startPortCommission(context, nextId, { continuing, status }),
-        } : null);
+    let action = null;
+    if (actionV2) {
+      action = {
+        id: 'port-next-v2-' + actionV2.kind,
+        label: cleanText(actionV2.label) || '继续这段故事',
+        kind: 'primary',
+        onClick: () => runNextAction(context, actionV2, status),
+      };
+    } else if (nextId && (!commission || typeof commission.start !== 'function')) {
+      action = null;
+    } else if (nextId) {
+      action = {
+        id: 'port-story-' + nextId,
+        label: continuing ? continuationLabel(row) : (cleanText(next && next.label) || '继续这段故事'),
+        kind: 'primary',
+        onClick: () => startPortCommission(context, nextId, { continuing, status }),
+      };
+    }
     return {
       eyebrow: cleanText(narrative.storyEyebrow) || '正在发生的故事',
       title: safePlayerReason(title) || PORT_EMPTY_TITLE,
       summary: safePlayerReason(summary) || PORT_EMPTY_SUMMARY,
-      state: nextId ? 'current' : 'no-action',
+      state: action ? 'current' : 'no-action',
       tags: [],
       action: action,
     };
@@ -1027,6 +1039,57 @@
         : '这张单暂时接不了，请稍后再试。';
     }
     return result?.ok === false ? result : { ok: false };
+  }
+
+  /** 0.24.5：统一执行判别联合主行动；所有业务仍走 context 暴露的既有权威入口。 */
+  function runNextAction(context, action, status) {
+    if (!isObject(action) || action.kind === 'no-action') return Promise.resolve({ ok: false, reason: 'no-action' });
+    switch (action.kind) {
+      case 'commission-start':
+      case 'commission-resume':
+      case 'commission-submit':
+        return startPortCommission(context, action.commissionId, {
+          continuing: action.kind !== 'commission-start',
+          status: status,
+        });
+      case 'chapter-submit': {
+        const opener = portOpenMethod(context, 'openCampaign');
+        if (typeof opener !== 'function') return Promise.resolve({ ok: false, reason: 'campaign-unavailable' });
+        if (status) status.hidden = true;
+        return Promise.resolve(opener());
+      }
+      case 'assistance': {
+        const opener = action.tool === 'workshop' ? portOpenMethod(context, 'openWorkshop') : portOpenMethod(context, 'openMarket');
+        if (typeof opener !== 'function') return Promise.resolve({ ok: false, reason: 'assistance-unavailable' });
+        if (status) status.hidden = true;
+        return Promise.resolve(opener());
+      }
+      case 'ending-start':
+      case 'ending-resume': {
+        const start = portOpenMethod(context, 'startEnding');
+        if (typeof start !== 'function' || !action.approach) return Promise.resolve({ ok: false, reason: 'ending-unavailable' });
+        if (status) status.hidden = true;
+        return Promise.resolve(start(action.approach));
+      }
+      case 'receipt': {
+        const opener = portOpenMethod(context, 'openReceipt');
+        if (typeof opener !== 'function') return Promise.resolve({ ok: false, reason: 'receipt-unavailable' });
+        if (status) status.hidden = true;
+        return Promise.resolve(opener({ runId: action.runId || null, commissionId: action.commissionId || null, approach: action.approach || null }));
+      }
+      case 'introduction': {
+        const opener = portOpenMethod(context, 'openInvitation');
+        if (typeof opener !== 'function' || !action.clueId) return Promise.resolve({ ok: false, reason: 'invitation-unavailable' });
+        if (status) status.hidden = true;
+        return Promise.resolve(opener({
+          clueId: action.clueId,
+          professionId: action.professionId || null,
+          returnTo: { kind: 'port', panel: 'town', clueId: action.clueId },
+        }));
+      }
+      default:
+        return Promise.resolve({ ok: false, reason: 'unsupported-action' });
+    }
   }
 
   function pausePortProfession(context, professionId, paused) {
@@ -1404,6 +1467,9 @@
     const storyCard = components.StoryCard(portStoryProps(context, view, continuations, status));
     if (isObject(story.actionIntent) && typeof storyCard.setAttribute === 'function') {
       storyCard.setAttribute('data-action-intent', cleanText(story.actionIntent.kind));
+    }
+    if (isObject(story.nextActionV2) && typeof storyCard.setAttribute === 'function') {
+      storyCard.setAttribute('data-next-action-v2', cleanText(story.nextActionV2.kind));
     }
     content.appendChild(storyCard);
     content.appendChild(status);

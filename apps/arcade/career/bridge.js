@@ -111,6 +111,7 @@
     /* 0.24.4 统一行动意图与只读 resolver：缺失时旧 UI 路径完全可用。 */
     { file: 'action-intent.js', global: 'actionIntent', required: false, lazy: true },
     { file: 'action-resolver.js', global: 'actionResolver', required: false, lazy: true },
+    { file: 'next-action.js', global: 'nextAction', required: false, lazy: true },
     { file: 'ui/clue-surface.js', global: 'ui.clueSurface', required: false },
     { file: 'ui/mailbox.js', global: 'ui.mailbox', required: false },
     { file: 'ui/settings.js', global: 'ui.settings', required: false },
@@ -635,6 +636,7 @@
     worldNarrative: { file: 'world-narrative.js', global: 'worldNarrative' },
     actionIntent: { file: 'action-intent.js', global: 'actionIntent' },
     actionResolver: { file: 'action-resolver.js', global: 'actionResolver' },
+    nextAction: { file: 'next-action.js', global: 'nextAction' },
     components: { file: 'ui/components.js', global: 'ui.components' },
     harbor: { file: 'ui/harbor.js', global: 'ui.harbor' },
     invitation: { file: 'ui/invitation.js', global: 'ui.invitation' },
@@ -927,6 +929,8 @@
           api[def.global] = def.global === 'worldNarrative' ? worldNarrativeFacade(mod) : mod;
           if (def.global === 'professionView') internal.professionViewLoaded = true;
           configureCareerModules();
+        } else if (def.global === 'nextAction') {
+          api.nextAction = mod;
         } else if (def.global.indexOf('ui.') === 0) syncUiRefs();
         return mod;
       }
@@ -2584,16 +2588,23 @@
     var professionId = typeof commission.professionId === 'string' && commission.professionId
       ? commission.professionId : null;
     var row = professionId && progressRows && isObject(progressRows[professionId]) ? progressRows[professionId] : null;
-    if (!row && commission.gameId && progressRows) {
-      professionId = Object.keys(progressRows).find(function (id) {
+    if (!row && progressRows) {
+      var pendingIds = Object.keys(progressRows).filter(function (id) {
         var candidate = progressRows[id];
-        if (!isObject(candidate) || candidate.firstArrivalPending !== true) return false;
-        return Array.isArray(internal.registryContent && internal.registryContent.games)
-          && internal.registryContent.games.some(function (game) {
-            return game && game.gameId === commission.gameId
-              && Array.isArray(game.professions) && game.professions.indexOf(id) >= 0;
-          });
-      }) || null;
+        return isObject(candidate) && candidate.firstArrivalPending === true
+          && ['accepted', 'developed', 'completed'].indexOf(candidate.state) >= 0;
+      });
+      if (pendingIds.length === 1) {
+        professionId = pendingIds[0];
+      } else if (pendingIds.length > 1 && commission.gameId) {
+        professionId = pendingIds.filter(function (id) {
+          return Array.isArray(internal.registryContent && internal.registryContent.games)
+            && internal.registryContent.games.some(function (game) {
+              return game && game.gameId === commission.gameId
+                && Array.isArray(game.professions) && game.professions.indexOf(id) >= 0;
+            });
+        })[0] || null;
+      }
       row = professionId && isObject(progressRows[professionId]) ? progressRows[professionId] : null;
     }
     if (!professionId || !isObject(row)) return Promise.resolve(null);
@@ -2602,7 +2613,7 @@
     var pending = row.firstArrivalPending === true;
     var legacy = !!(row.firstArrivalPending === undefined && legacyProfessionId === professionId);
     if (!pending && !legacy) return Promise.resolve(null);
-    if (commission.gameId && professionId !== legacyProfessionId) {
+    if (commission.gameId && commission.professionId && professionId !== legacyProfessionId) {
       var mapped = internal.registryInstance && Array.isArray(internal.registryContent && internal.registryContent.games)
         ? internal.registryContent.games.find(function (game) {
           return game && game.gameId === commission.gameId && Array.isArray(game.professions) && game.professions.indexOf(professionId) >= 0;
@@ -3343,6 +3354,100 @@
     return projection;
   }
 
+  /** 0.24.5：由真实剧情快照构造判别联合主行动；事实不足时 fail closed，不改旧 nextAction。 */
+  function attachNextActionV2(projection, facts, modules) {
+    if (!projection || !isObject(projection.story)) return Promise.resolve(projection);
+    var nextModule = modules && modules.nextAction;
+    if (!nextModule || typeof nextModule.resolve !== 'function') return Promise.resolve(projection);
+    var careerId = facts && isObject(facts.context) ? facts.context.careerId : null;
+    var actionFacts = null;
+    /* ending 模块只在 C4/终局事实出现后按需装载：C1 阶段提前装载其 configure 会扰动
+       本标签的续单票据恢复（实测 RESUME 门禁），因此普通章节不加载。 */
+    return Promise.all([
+      loadStorySnapshot({ repair: false }),
+      ensureLazyModule('routePlanner'),
+    ]).then(function (values) {
+      var snapshot = values[0] || {};
+      var evidenceModule = readGlobal('storyEvidence');
+      var campaign = readGlobal('campaign');
+      var snapshotInput = {
+        careerId: careerId,
+        quests: Array.isArray(snapshot.quests) ? snapshot.quests : [],
+        claims: Array.isArray(snapshot.claims) ? snapshot.claims : [],
+        wallet: snapshot.wallet || null,
+        profile: snapshot.profile || null,
+      };
+      var flags = [];
+      var evidence = [];
+      var chapterId = null;
+      try {
+        if (evidenceModule && typeof evidenceModule.storyFlags === 'function') {
+          var story = evidenceModule.storyFlags(snapshotInput);
+          if (story && story.ok === true) {
+            flags = Array.isArray(story.allFlags) ? story.allFlags.slice() : [];
+            evidence = Array.isArray(story.tokens) ? story.tokens.slice() : [];
+          }
+        }
+        if (campaign && typeof campaign.state === 'function') {
+          var camp = campaign.state(snapshotInput);
+          if (camp && camp.ok === true) {
+            (Array.isArray(camp.flags) ? camp.flags : []).forEach(function (flag) {
+              if (flags.indexOf(flag) < 0) flags.push(flag);
+            });
+            if (typeof camp.currentChapter === 'string' && /^C[1-5]$/.test(camp.currentChapter)) chapterId = camp.currentChapter;
+          }
+        }
+      } catch (err) { warnOnce('next-action-facts', err); }
+      var endingWanted = flags.indexOf('C4.city_power_restored') >= 0
+        || !!(projection.story.nextAction && projection.story.nextAction.kind === 'ending')
+        || (facts.context.availableIds || []).some(function (id) { return typeof id === 'string' && id.indexOf('ending.') === 0; });
+      actionFacts = { flags: flags, evidence: evidence, chapterId: chapterId, snapshotInput: snapshotInput };
+      return endingWanted ? ensureLazyModule('ending') : Promise.resolve(readGlobal('ending'));
+    }).then(function (endingModule) {
+      var state = currentStateSnapshot();
+      var rows = state && isObject(state.professionProgress) ? state.professionProgress : {};
+      var accepted = Object.keys(rows).filter(function (id) {
+        var row = isObject(rows[id]) ? rows[id] : null;
+        return row && ['accepted', 'developed', 'completed'].indexOf(row.state) >= 0;
+      });
+      var discovered = Object.keys(rows).filter(function (id) {
+        var row = isObject(rows[id]) ? rows[id] : null;
+        return row && ['glimpsed', 'read', 'accepted', 'developed', 'completed'].indexOf(row.state) >= 0;
+      });
+      var action = nextModule.resolve({
+        request: 'auto',
+        careerId: careerId,
+        state: state,
+        context: facts.context,
+        catalog: careerCatalog(),
+        projectionStory: projection.story,
+        availableIds: facts.context.availableIds || [],
+        continuations: { ok: true, runs: facts.context.history || [] },
+        clearedIds: facts.context.clearedCommissions || [],
+        flags: actionFacts.flags,
+        evidence: actionFacts.evidence,
+        chapterId: actionFacts.chapterId,
+        quests: actionFacts.snapshotInput.quests,
+        claims: actionFacts.snapshotInput.claims,
+        wallet: actionFacts.snapshotInput.wallet,
+        profile: actionFacts.snapshotInput.profile,
+        acceptedProfessionIds: accepted,
+        discoveredProfessionIds: discovered,
+        modules: {
+          actionIntent: modules.intent || null,
+          actionResolver: modules.resolver || null,
+          routePlanner: readGlobal('routePlanner') || null,
+          endingReducer: endingModule || null,
+        },
+      });
+      if (action && action.kind && action.kind !== 'no-action') projection.story.nextActionV2 = action;
+      return projection;
+    }).catch(function (err) {
+      warnOnce('next-action', err);
+      return projection;
+    });
+  }
+
   /** 只读投影；模块不可用时返回 null，不编造投影、不创建身份。 */
   function careerView(context) {
     return waitReady(READY_TIMEOUT_MS).then(function () {
@@ -3350,11 +3455,13 @@
         ensureLazyModule('professionView'),
         ensureLazyModule('actionIntent'),
         ensureLazyModule('actionResolver'),
+        ensureLazyModule('nextAction'),
       ]);
     }).then(function (modules) {
       var view = modules[0];
       var intentModule = modules[1];
       var resolverModule = modules[2];
+      var nextActionModule = modules[3];
       if (!view || typeof view.projectCareerView !== 'function') return null;
       var surface = isObject(context) && context.surface ? context.surface : 'work';
       return careerCoreFacts(context, surface).then(function (facts) {
@@ -3372,7 +3479,13 @@
           if (pending) projection.story.firstArrival = pending;
           attachAuthorizedAction(projection, facts, intentModule, resolverModule);
           return attachEndingAction(attachNarrativeMessages(projection)).then(function (attached) {
-            return attachWorldNarrative(attached, surface, facts);
+            return attachNextActionV2(attached, facts, {
+              nextAction: nextActionModule,
+              intent: intentModule,
+              resolver: resolverModule,
+            }).then(function (attached) {
+              return attachWorldNarrative(attached, surface, facts);
+            });
           });
         });
       });
@@ -4772,9 +4885,10 @@
   }
 
   /** 章节/信箱打开前的剧情快照：真实 quests/wallet/equipment（失败不阻塞 UI）。 */
-  function loadStorySnapshot() {
+  function loadStorySnapshot(options) {
     var db = api.db || readGlobal('db');
     var careerId = internal.commissionLastCareerId || null;
+    var repair = !options || options.repair !== false;
     if (!db) {
       return Promise.resolve({ careerId: careerId, quests: [], claims: [], profile: null, wallet: null, equipment: null });
     }
@@ -4788,7 +4902,7 @@
       };
       return Promise.resolve()
         .then(function () {
-          if (!careerIdValue || typeof db.repairEndingRecords !== 'function') return null;
+          if (!repair || !careerIdValue || typeof db.repairEndingRecords !== 'function') return null;
           return safeCall(function () { return db.repairEndingRecords({ careerId: careerIdValue }); });
         })
         .then(function () {
@@ -5234,6 +5348,21 @@
     });
   }
 
+  /** 身份建立后，首源叙事只能映射到已接受职业；尚未建立身份时允许首封来信引导。 */
+  function sourceGameCanBeShown(state, sourceGame) {
+    if (!isObject(state) || typeof sourceGame !== 'string' || !sourceGame) return false;
+    var rows = isObject(state.professionProgress) ? state.professionProgress : null;
+    var accepted = rows ? Object.keys(rows).filter(function (id) {
+      var row = isObject(rows[id]) ? rows[id] : null;
+      return row && ['accepted', 'developed', 'completed'].indexOf(row.state) >= 0;
+    }) : [];
+    if (!accepted.length) return true;
+    var catalog = careerCatalog();
+    var game = Array.isArray(catalog.games) ? catalog.games.find(function (row) { return row && row.gameId === sourceGame; }) : null;
+    if (!game || !Array.isArray(game.professions)) return false;
+    return game.professions.some(function (id) { return accepted.indexOf(id) >= 0; });
+  }
+
   /**
    * 0.20 首封信身份与来源正文（叙事复审/告示板、信箱 Agent 的稳定只读字段）。
    *
@@ -5252,7 +5381,7 @@
         var state = currentStateSnapshot();
         if (!isObject(state)) return null;
         var sourceGame = typeof state.firstSourceGame === 'string' ? state.firstSourceGame : '';
-        if (!sourceGame) return null;
+        if (!sourceGame || !sourceGameCanBeShown(state, sourceGame)) return null;
         var chapter = internal.chapterContent;
         if (!isObject(chapter) || !Array.isArray(chapter.origins)) return null;
         var origin = null;
@@ -5294,6 +5423,9 @@
         if (typeof state.firstClueId === 'string' && state.firstClueId) clue = findClue(state.firstClueId);
         if (!clue && typeof state.firstSourceGame === 'string' && state.firstSourceGame) clue = firstClueForGame(state.firstSourceGame);
         if (!clue) return null;
+        var shownSource = typeof clue.gameId === 'string' && clue.gameId ? clue.gameId
+          : (typeof state.firstSourceGame === 'string' ? state.firstSourceGame : '');
+        if (!sourceGameCanBeShown(state, shownSource)) return null;
         var entryRouter = readGlobal('entryRouter');
         if (!entryRouter || typeof entryRouter.entryForClue !== 'function') return null;
         var entry = null;
@@ -5835,6 +5967,25 @@
       return ensureLazyModule('actionResolver').then(function (mod) {
         if (!mod || typeof mod.commissionStatus !== 'function') return { status: 'unavailable', reason: 'action-resolver-unavailable' };
         return mod.commissionStatus(input);
+      });
+    };
+    api.resolveNextCareerAction = function (input) {
+      return Promise.all([
+        ensureLazyModule('nextAction'),
+        ensureLazyModule('actionIntent'),
+        ensureLazyModule('actionResolver'),
+        ensureLazyModule('routePlanner'),
+        ensureLazyModule('ending'),
+      ]).then(function (modules) {
+        if (!modules[0] || typeof modules[0].resolve !== 'function') return { kind: 'no-action', reason: 'next-action-unavailable' };
+        var options = isObject(input) ? Object.assign({}, input) : {};
+        options.modules = {
+          actionIntent: modules[1] || null,
+          actionResolver: modules[2] || null,
+          routePlanner: modules[3] || null,
+          endingReducer: modules[4] || null,
+        };
+        return modules[0].resolve(options);
       });
     };
     api.commissionRun = null;

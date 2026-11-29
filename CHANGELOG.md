@@ -4,6 +4,10 @@ StudioKit 门户本身没有独立的 semver；以下按仓库里程碑与工具
 
 > 说明：Arcade `0.11.2`–`0.14.0` 的条目于 2026-11-22 依据 [`apps/arcade/CHANGELOG.md`](apps/arcade/CHANGELOG.md) 补齐（本文件当时落后于工具版本），逐条数值与证据以工具 CHANGELOG 与对应 `DESIGN-*.md` 为准。
 
+## Arcade 0.24.5 — 2026-11-30（本地发布候选，未发布）
+
+- 主线行动判别联合、章节规划、终局路线与起源披露收口；full career flow 658/658、crossover 239/239；release/full profile 与真机未验证，未 push/发布。详见 `docs/arcade-life/INTEGRATION-0.24.5.md`。
+
 ## Arcade 0.24.4 — 2026-11-29（本地发布候选，未发布）
 
 - 跨职业入口闭环：统一行动意图/resolver、按职业首次引入、邀请返回上下文；release/full 与真机未验证，未 push/发布。详见 `docs/arcade-life/INTEGRATION-0.24.4.md`。

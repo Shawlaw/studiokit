@@ -1523,6 +1523,19 @@
     if (!origins.length) return null;
     const acceptedOrigin = idText(originGameId) || idText(c.state && c.state.acceptedOriginGameId);
     if (!acceptedOrigin) return null;
+    const progress = isObject(c.state && c.state.professionProgress) ? c.state.professionProgress : null;
+    if (progress) {
+      const accepted = Object.keys(progress).filter((id) => {
+        const row = isObject(progress[id]) ? progress[id] : null;
+        return row && ['accepted', 'developed', 'completed'].indexOf(String(row.state).toLowerCase()) >= 0;
+      });
+      if (accepted.length) {
+        const catalog = typeof c.careerCatalog === 'function' ? c.careerCatalog() : null;
+        const game = catalog && Array.isArray(catalog.games)
+          ? catalog.games.find((row) => isObject(row) && idText(row.gameId) === acceptedOrigin) : null;
+        if (!game || !Array.isArray(game.professions) || !game.professions.some((id) => accepted.indexOf(id) >= 0)) return null;
+      }
+    }
     let chosen = null;
     origins.forEach((entry) => {
       if (isObject(entry) && cleanText(entry.gameId) === acceptedOrigin) chosen = entry;
