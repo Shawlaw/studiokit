@@ -58,7 +58,7 @@ const catalog = {
   eq('P-01d acceptedOrigin null', s.acceptedOriginGameId, null);
   eq('P-01e active null', s.activeProfessionId, null);
   eq('P-01f no progress', s.professionProgress, {});
-  eq('P-01g cursor', s.narrativeCursor, { chapterId: 'C0', nodeId: null });
+  eq('P-01g cursor', s.narrativeCursor, { chapterId: 'C0', nodeId: null, storySceneId: null, storyReadSceneIds: [], storyContinuityReadIds: [] });
 
   const broken = S.normalizeExtension({
     firstSourceGame: 'gold-miner',

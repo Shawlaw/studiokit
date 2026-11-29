@@ -45,6 +45,8 @@
 
 修复后 L0/L1 全绿；full flow 658/658、crossover 239/239、跨职业到港 10/10、PWA 18/18。等待 Reviewer 增量确认。
 
+第二轮 Reviewer 指出：planner/ending 变量重复覆盖、阅读游标自动推进、CTA 与动作错配、title/journal/工作卡 copy 未消费、连续性去重/状态/旧交汇抑制未闭环、短视口正文不可展开、profession-state 形状门禁未同步。已再次修复：移除重复赋值；阅读游标改由 `markStoryRead` 在玩家提交/展开/收下回响时写入；chapter-submit CTA 走真实 actionV2，委托 CTA 保持真实 start；标题/摘要/工作卡/经历消费正式 copy；E01–E16 增加已读去重与状态文案入口；旧交汇保留真实落库/经历契约但在新回响存在时隐藏旧节点，避免可见重复；短视口增加 44px“展开剧情”；状态门禁同步 additive cursor 形状。再次 full 658/658、crossover 239/239、跨职业到港 10/10、PWA 18/18、profession-state 439/439。
+
 ## 4. 未运行 / 未验证
 
 - L3 release / full profile：NOT_RUN（本版本未获发布授权）。

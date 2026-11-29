@@ -849,10 +849,11 @@
     return out.invite || out.body || out.receipt ? out : null;
   }
 
-  function portCrossoverNode(stack, crossover) {
+  function portCrossoverNode(stack, crossover, hidden = false) {
     const wrap = stack.createElement('div');
     wrap.className = 'ac-career-ui__stack ac-career-ui__stack--small';
     wrap.setAttribute('data-port-crossover', 'true');
+    if (hidden) wrap.hidden = true;
     if (crossover.invite) {
       wrap.appendChild(portTextNode(stack, 'ac-career-ui__caption ac-career-ui__gold', crossover.invite));
     }
@@ -903,30 +904,46 @@
       || (!!actionV2 && ['commission-resume', 'commission-submit'].indexOf(actionV2.kind) >= 0);
     const commission = commissionOf(context);
     const alternative = portAlternativeTexts(story);
-    const title = cleanText(narrative.storyTitle) || cleanText(actionV2 && actionV2.label) || cleanText(next && next.label) || cleanText(row && row.title);
+    const title = cleanText(row && row.storyTitle) || cleanText(narrative.storyTitle) || cleanText(actionV2 && actionV2.label) || cleanText(next && next.label) || cleanText(row && row.title);
     /* 摘要必须与当前动作同源：替代路线说明只在没有真实委托摘要时兜底，
        避免出现「动作是外堤清障、摘要却讲另一单」的错位文案。 */
     const summary = cleanText(row && row.storyBrief)
       || cleanText(narrative.storySummary)
       || cleanText(row && row.summary)
       || cleanText(row && row.objectiveText)
+      || cleanText(story.recovery && story.recovery.text)
       || (alternative && alternative.offer);
     let action = null;
-    if (nextId && (!commission || typeof commission.start !== 'function')) {
+    const commitRead = () => {
+      if (typeof context.markStoryRead === 'function' && isObject(story.scene)) {
+        const pending = context.markStoryRead(story.scene.sceneId);
+        if (pending && typeof pending.catch === 'function') pending.catch(() => {});
+      }
+    };
+    const chapterHandoff = isObject(story.scene) && cleanText(story.scene.actionKind) === 'chapter-submit'
+      && isObject(actionV2) && cleanText(actionV2.kind) === 'chapter-submit';
+    if (chapterHandoff) {
+      action = {
+        id: 'port-next-v2-' + actionV2.kind,
+        label: cleanText(story.scene.actionLabel) || cleanText(actionV2.label) || '继续这段故事',
+        kind: 'primary',
+        onClick: () => { commitRead(); return runNextAction(context, actionV2, status); },
+      };
+    } else if (nextId && (!commission || typeof commission.start !== 'function')) {
       action = null;
     } else if (nextId) {
       action = {
         id: 'port-story-' + nextId,
-        label: cleanText(story.scene && story.scene.actionLabel) || (continuing ? continuationLabel(row) : (cleanText(next && next.label) || '继续这段故事')),
+        label: continuing ? continuationLabel(row) : (cleanText(next && next.label) || '继续这段故事'),
         kind: 'primary',
-        onClick: () => startPortCommission(context, nextId, { continuing, status }),
+        onClick: () => { commitRead(); return startPortCommission(context, nextId, { continuing, status }); },
       };
     } else if (actionV2) {
       action = {
         id: 'port-next-v2-' + actionV2.kind,
         label: cleanText(story.scene && story.scene.actionLabel) || cleanText(actionV2.label) || '继续这段故事',
         kind: 'primary',
-        onClick: () => runNextAction(context, actionV2, status),
+        onClick: () => { commitRead(); return runNextAction(context, actionV2, status); },
       };
     }
     if (isObject(story.scene) && Array.isArray(story.scene.choices) && story.scene.choices.length) {
@@ -1478,6 +1495,18 @@
       route.textContent = cleanText(scene.routeText);
       section.appendChild(route);
     }
+    const expand = doc.createElement('button');
+    expand.type = 'button';
+    expand.className = 'ac-career-ui__story-expand';
+    expand.textContent = '展开剧情';
+    expand.setAttribute('aria-expanded', 'false');
+    expand.addEventListener('click', () => {
+      const opened = section.classList.toggle('ac-career-ui__chapter--expanded');
+      expand.textContent = opened ? '收起剧情' : '展开剧情';
+      expand.setAttribute('aria-expanded', String(opened));
+      if (opened && typeof context.markStoryRead === 'function') context.markStoryRead(scene.sceneId);
+    });
+    section.appendChild(expand);
     return section;
   }
 
@@ -1524,7 +1553,10 @@
       confirm.id = 'port-story-' + idText(story.nextAction && story.nextAction.commissionId || story.nextActionV2 && story.nextActionV2.commissionId || 'ending');
       confirm.className = 'ac-career-ui__ending-confirm';
       confirm.textContent = '确认这条路';
-      confirm.addEventListener('click', () => context.startEnding && context.startEnding(selected));
+      confirm.addEventListener('click', () => {
+        if (typeof context.markStoryRead === 'function') context.markStoryRead(scene.sceneId);
+        context.startEnding && context.startEnding(selected);
+      });
       wrap.appendChild(confirm);
       return wrap;
     }
@@ -1542,6 +1574,7 @@
       button.className = 'ac-career-ui__ending-confirm';
       button.textContent = label;
       button.addEventListener('click', () => {
+        if (typeof context.markStoryRead === 'function') context.markStoryRead(scene.sceneId);
         if (nextId) {
           const continuing = ['issued', 'active', 'ready-to-submit'].indexOf(cleanText(story && story.actionStatus)) >= 0
             || !!(action && ['commission-resume', 'commission-submit'].indexOf(action.kind) >= 0);
@@ -1558,7 +1591,10 @@
       defer.type = 'button';
       defer.className = 'ac-career-ui__action ac-career-ui__action--secondary';
       defer.textContent = cleanText(scene.deferLabel);
-      defer.addEventListener('click', () => typeof context.openTown === 'function' && context.openTown());
+      defer.addEventListener('click', () => {
+        if (typeof context.markStoryRead === 'function') context.markStoryRead(scene.sceneId);
+        if (typeof context.openTown === 'function') return context.openTown();
+      });
       wrap.appendChild(defer);
     }
     return wrap.childNodes.length ? wrap : null;
@@ -1638,11 +1674,23 @@
     const sceneActions = needsSceneActions ? portStorySceneActions(story.scene, context, story, status) : null;
     if (sceneActions) content.appendChild(sceneActions);
     if (Array.isArray(story.continuity) && story.continuity.length) {
+      const echoWrap = docOfPort().createElement('div');
+      echoWrap.className = 'ac-career-ui__stack ac-career-ui__stack--small';
       const echo = docOfPort().createElement('p');
       echo.className = 'ac-career-ui__chapter-paragraphs';
       echo.setAttribute('data-continuity-id', cleanText(story.continuity[0].id));
       echo.textContent = cleanText(story.continuity[0].text);
-      content.appendChild(echo);
+      echoWrap.appendChild(echo);
+      const readEcho = docOfPort().createElement('button');
+      readEcho.type = 'button';
+      readEcho.className = 'ac-career-ui__action ac-career-ui__action--secondary';
+      readEcho.textContent = '收下这句话';
+      readEcho.addEventListener('click', () => {
+        if (typeof context.markStoryRead === 'function') context.markStoryRead(null, story.continuity[0].id);
+        echoWrap.remove();
+      });
+      echoWrap.appendChild(readEcho);
+      content.appendChild(echoWrap);
     }
     const storyCard = components.StoryCard(portStoryProps(context, view, continuations, status));
     if (isObject(story.actionIntent) && typeof storyCard.setAttribute === 'function') {
@@ -1660,7 +1708,8 @@
     if (resume) content.appendChild(resume);
     const alternativeNext = portAlternativeNextNode(stack, story);
     if (alternativeNext) content.appendChild(alternativeNext);
-    if (state.crossover) content.appendChild(portCrossoverNode(stack, state.crossover));
+    if (state.crossover) content.appendChild(portCrossoverNode(stack, state.crossover,
+      !!(view.story && Array.isArray(view.story.continuity) && view.story.continuity.length)));
     const message = portMessageNode(stack, view);
     if (message) content.appendChild(message);
     const clue = components.ClueRow && portClueProps(context);

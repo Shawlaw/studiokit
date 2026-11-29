@@ -3488,6 +3488,25 @@
     });
   }
 
+  /** 玩家实际提交阅读/展开后才推进纯阅读游标，不写业务 flags。 */
+  function markStoryRead(sceneId, continuityId) {
+    return waitReady(READY_TIMEOUT_MS).then(function () {
+      var state = stateSnapshot();
+      var cursor = isObject(state.narrativeCursor) ? state.narrativeCursor : {};
+      var scenes = Array.isArray(cursor.storyReadSceneIds) ? cursor.storyReadSceneIds.slice() : [];
+      var echoes = Array.isArray(cursor.storyContinuityReadIds) ? cursor.storyContinuityReadIds.slice() : [];
+      if (typeof sceneId === 'string' && sceneId && scenes.indexOf(sceneId) < 0) scenes.push(sceneId);
+      if (typeof continuityId === 'string' && continuityId && echoes.indexOf(continuityId) < 0) echoes.push(continuityId);
+      if (scenes.length === (cursor.storyReadSceneIds || []).length && echoes.length === (cursor.storyContinuityReadIds || []).length) return { ok: true };
+      state.narrativeCursor = Object.assign({}, cursor, {
+        storySceneId: typeof sceneId === 'string' && sceneId ? sceneId : (cursor.storySceneId || null),
+        storyReadSceneIds: scenes.slice(-64),
+        storyContinuityReadIds: echoes.slice(-64),
+      });
+      return saveState(state);
+    });
+  }
+
   /** 0.25：加性附上正式 scene 与文案副本；只读事实，只写阅读游标。 */
   function attachStoryScene(projection, facts) {
     if (!projection || !isObject(projection.story)) return Promise.resolve(projection);
@@ -3512,7 +3531,15 @@
         row.storyBrief = copy.brief;
         row.storySuccess = copy.success;
         row.storyJournal = copy.journal;
+        row.title = copy.title;
+        row.summary = copy.brief;
       });
+      if (Array.isArray(projection.story.history)) {
+        projection.story.history.forEach(function (entry) {
+          var copy = isObject(entry) && storyCopy.commissions[entry.commissionId] ? storyCopy.commissions[entry.commissionId] : null;
+          if (copy && typeof copy.journal === 'string' && copy.journal) entry.label = copy.journal;
+        });
+      }
       (Array.isArray(projection.professions) ? projection.professions : []).forEach(function (row) {
         var game = Array.isArray(careerCatalog().games) ? careerCatalog().games.find(function (candidate) {
           return candidate && Array.isArray(candidate.professions) && candidate.professions.indexOf(row.professionId) >= 0;
@@ -3520,10 +3547,6 @@
         var copy = game && storyCopy.professions[game.gameId] ? storyCopy.professions[game.gameId] : null;
         if (copy) row.storyRoleLabel = copy.roleLabel;
       });
-      var storyModule = values[0];
-      var planner = values[1];
-      var endingModule = values[2];
-      var snapshot = values[3] || {};
       if (!storyModule || typeof storyModule.select !== 'function' || !internal.storyCampaignContent) return projection;
       var state = currentStateSnapshot();
       var careerId = snapshot.careerId || (facts && isObject(facts.context) ? facts.context.careerId : null);
@@ -3606,18 +3629,7 @@
         chapterPlan: chapterPlan,
         endingRoute: endingRoute,
       });
-      var cursorSave = Promise.resolve();
-      if (scene && scene.sceneId) {
-        projection.story.scene = scene;
-        if (cursorRow.storySceneId !== scene.sceneId || readIds.indexOf(scene.sceneId) < 0) {
-          var nextState = stateSnapshot();
-          nextState.narrativeCursor = Object.assign({}, cursorRow, {
-            storySceneId: scene.sceneId,
-            storyReadSceneIds: readIds.concat([scene.sceneId]).slice(-64),
-          });
-          cursorSave = saveState(nextState).catch(function () {});
-        }
-      }
+      if (scene && scene.sceneId) projection.story.scene = scene;
       if (continuityModule && internal.storyContinuityContent) {
         var acceptedGames = accepted.map(function (professionId) {
           var game = Array.isArray(careerCatalog().games) ? careerCatalog().games.find(function (candidate) {
@@ -3635,13 +3647,15 @@
           var row = isObject(rows[professionId]) ? rows[professionId] : null;
           if (game && row && row.firstArrivalAt) committed[game.gameId + '.firstArrival'] = true;
         });
+        var readEchoIds = Array.isArray(cursorRow.storyContinuityReadIds) ? cursorRow.storyContinuityReadIds : [];
         var crossovers = internal.storyContinuityContent.crossovers.map(function (row) {
           return continuityModule.resolveCrossover(internal.storyContinuityContent, row.id, { acceptedGameIds: acceptedGames, facts: committed });
-        }).filter(Boolean);
+        }).filter(function (row) { return row && readEchoIds.indexOf(row.id) < 0; });
         projection.story.continuity = crossovers;
-        if (crossovers.length && Array.isArray(projection.story.crossovers)) projection.story.crossovers = [];
+        var recoveryKey = !facts.context.bridgeCoreAuthority ? '目录加载中' : (!accepted.length ? '空工作' : null);
+        projection.story.recovery = recoveryKey ? continuityModule.resolveState(internal.storyContinuityContent, recoveryKey) : null;
       }
-      return cursorSave.then(function () { return projection; });
+      return projection;
     }).catch(function (err) {
       warnOnce('story-scene', err);
       return projection;
@@ -3685,8 +3699,8 @@
               intent: intentModule,
               resolver: resolverModule,
             }).then(function (withAction) {
-              return attachStoryScene(withAction, facts).then(function (withStory) {
-                return attachWorldNarrative(withStory, surface, facts);
+              return attachWorldNarrative(withAction, surface, facts).then(function (withWorld) {
+                return attachStoryScene(withWorld, facts);
               });
             });
           });
@@ -4932,6 +4946,7 @@
       storyContinuity: readGlobal('storyContinuity') || null,
       storyCopy: internal.storyCopy || null,
       storyAssets: internal.storyAssetManifest || null,
+      markStoryRead: markStoryRead,
       errorCodes: readGlobal('errorCodes') || null,
       loaderGate: readGlobal('loaderGate') || null,
       migration: readGlobal('migration') || null,
@@ -6205,6 +6220,7 @@
     api.worldNarrative = worldNarrativeFacade();
     api.recordWorldNarrativeEvent = recordWorldNarrativeEvent;
     api.careerView = careerView;
+    api.markStoryRead = markStoryRead;
     api.invitationForClue = invitationForClue;
     api.onCareerDataChanged = onCareerDataChanged;
     api.invalidateCareerData = invalidateCareerData;

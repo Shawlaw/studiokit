@@ -66,6 +66,14 @@ const STORY_PROFESSIONS = (() => {
   }
   return map;
 })();
+const STORY_COMMISSIONS = (() => {
+  const map = {};
+  for (let i = 1; i <= 4; i += 1) {
+    const data = readJson(`apps/arcade/career/content/story-professions-${i}.json`);
+    Object.assign(map, data.commissions || {});
+  }
+  return map;
+})();
 /* 起源游戏 → 首个职业：到港叙事面板与港口 story message 都按职业读内容，测试只读同源数据。 */
 const ORIGIN_PROFESSION = (() => {
   const registry = readJson('apps/arcade/career/content/registry.json');
@@ -1537,7 +1545,7 @@ async function runTowerLetterRevisit(cdp, browser, newPage) {
   await pressVisible(cdp, mailbox + ' [data-action="invitation-port"]', '从层塔来信首次到港');
   const firstWorkTitle = '[data-career-panel="arrival"] .ac-career-ui__story-work-title';
   await cdp.waitFor(`!!document.querySelector(${J(firstWorkTitle)})`);
-  gate('TOWER-LETTER 首单显示通用工作正式标题', await cdp.text(firstWorkTitle) === '旧仓码货');
+  gate('TOWER-LETTER 首单显示通用工作正式标题', await cdp.text(firstWorkTitle) === STORY_COMMISSIONS['pendulum-tower.T1'].title);
   await pressVisible(cdp, '[data-career-panel="arrival"] [data-action="start-first-commission"]', '从首次到港接下层塔首单');
   await cdp.waitFor(`new URL(location.href).searchParams.has('career')`, { timeout: 5000 }).catch(async (err) => {
     gate('TOWER-LETTER 正常按需加载时可从首次到港接单', false, await cdp.text('[data-career-panel="arrival"] [role="status"]'));
@@ -1636,6 +1644,9 @@ async function phaseInvitationAndArrival(cdp, gameId) {
   })()`);
   const firstRow = arrivalProjection.commissions.find((row) => row.professionId === invitation.professionId && row.category === 'profession');
   const firstNarrative = NARRATIVE_BY_PROFESSION[invitation.professionId] || {};
+  const formalProfession = STORY_PROFESSIONS[invitation.gameId] || {};
+  const firstActionLabel = firstNarrative.firstActionLabel || '接受这份工作';
+  const firstExitLabel = formalProfession.repeat || firstNarrative.exitLabel;
   const firstStart = await cdp.evaluate(`(() => {
     const panel = document.querySelector('[data-career-panel="arrival"]');
     const button = panel && panel.querySelector('[data-action="start-first-commission"]');
@@ -1648,11 +1659,11 @@ async function phaseInvitationAndArrival(cdp, gameId) {
   gate('ARRIVAL 首次到港在真实 port 投影下给出第一份工作且不自动接单',
     !!firstRow && !!arrivalPanel && arrivalPanel.text.includes(firstRow.title) &&
       !!firstStart.start && firstStart.start.visible &&
-      firstStart.start.text === (firstNarrative.firstActionLabel || '接受这份工作') &&
+      firstStart.start.text === firstActionLabel &&
       firstRow.id === firstNarrative.firstCommissionId &&
-      firstStart.leave === firstNarrative.exitLabel &&
+      firstStart.leave === firstExitLabel &&
       arrivalProjection.run === null,
-    J({ firstRow, firstStart, firstCommissionId: firstNarrative.firstCommissionId, exitLabel: firstNarrative.exitLabel, text: arrivalPanel && arrivalPanel.text.slice(0, 400) }));
+    J({ firstRow, firstStart, firstCommissionId: firstNarrative.firstCommissionId, exitLabel: firstExitLabel, text: arrivalPanel && arrivalPanel.text.slice(0, 400) }));
   await pressVisible(cdp, '[data-career-panel="arrival"] [data-action="leave-arrival"]', '暂时离开港口');
   await cdp.waitFor('!document.querySelector(`[data-career-panel="arrival"]`)', { timeout: 10000 });
   await cdp.evaluate('window.ArcadeCareer.openTown()');
@@ -1704,6 +1715,9 @@ async function phaseInvitationAndArrival(cdp, gameId) {
       nextId: next && next.commissionId || null,
       nextLabel: next && next.label || '',
       sceneActionLabel: view && view.story && view.story.scene ? (view.story.scene.actionLabel || '') : '',
+      expectedActionLabel: view && view.story && view.story.scene && view.story.scene.actionKind === 'chapter-submit'
+        && view.story.nextActionV2 && view.story.nextActionV2.kind === 'chapter-submit'
+        ? (view.story.scene.actionLabel || '') : (next && next.label || ''),
       buttonId: button ? button.id : null,
       buttonText: button ? (button.textContent || '').trim() : '',
       tabs: panel ? Array.from(panel.querySelectorAll('[role="tablist"] [data-tab]')).map((node) => node.getAttribute('data-tab')) : [],
@@ -1714,7 +1728,7 @@ async function phaseInvitationAndArrival(cdp, gameId) {
   })()`);
   gate('TOWN 显式打开港口后首页推荐卡/分段标签/工具入口真实渲染，仍未自动接单',
     !!board && !!boardState.nextId && boardState.buttonId === 'port-story-' + boardState.nextId &&
-      boardState.buttonText === (boardState.sceneActionLabel || boardState.nextLabel) &&
+      boardState.buttonText === boardState.expectedActionLabel &&
       J(boardState.tabs) === J(['home', 'work', 'journal']) &&
       J(boardState.tools) === J(['wallet', 'shop', 'workshop', 'hangar']) &&
       boardState.messages <= 1 && boardState.run === null &&
@@ -1770,10 +1784,13 @@ function readPortRecommendation(cdp) {
       ok: !!(next && next.commissionId && action && action.id === 'port-story-' + next.commissionId && row),
       commissionId: next && next.commissionId || null,
       nextLabel: next && next.label || '',
-      projectedTitle: next && next.label || '',
+      projectedTitle: row ? (row.storyTitle || next && next.label || '') : '',
       projectedSummary: row ? (row.storyBrief || row.summary || row.objectiveText || '') : '',
       projectedCategory: row ? row.category || null : null,
       sceneActionLabel: view.story && view.story.scene ? (view.story.scene.actionLabel || '') : '',
+      expectedActionLabel: view.story && view.story.scene && view.story.scene.actionKind === 'chapter-submit'
+        && view.story.nextActionV2 && view.story.nextActionV2.kind === 'chapter-submit'
+        ? (view.story.scene.actionLabel || '') : (next && next.label || ''),
       /* 0.24 T24：港口「眼下」摘要优先消费真实 story.alternative 公开文案；
          测试只读同源投影，不复制优先级规则。 */
       alternative: alternativeTexts ? {
@@ -1936,7 +1953,7 @@ async function verifyOriginArrival(cdp, gameId) {
     recommendation.ok === true && recommendation.storyState === 'current' &&
       recommendation.actionVisible === true && recommendation.actionDisabled === false &&
       !!recommendation.actionRect && recommendation.actionRect.h >= 44 &&
-      recommendation.actionText === (recommendation.sceneActionLabel || recommendation.nextLabel) &&
+      recommendation.actionText === recommendation.expectedActionLabel &&
       recommendation.storyTitle === recommendation.projectedTitle &&
       !!recommendation.storySummary && !!recommendation.projectedSummary &&
       recommendation.storySummary === expectedPortStorySummary(recommendation) &&
@@ -2077,6 +2094,9 @@ async function acceptRecommended(cdp, commissionId, label, { enableHook = true, 
       nextId: next && next.commissionId || null,
       nextLabel: next && next.label || '',
       sceneActionLabel: view && view.story && view.story.scene ? (view.story.scene.actionLabel || '') : '',
+      expectedActionLabel: view && view.story && view.story.scene && view.story.scene.actionKind === 'chapter-submit'
+        && view.story.nextActionV2 && view.story.nextActionV2.kind === 'chapter-submit'
+        ? (view.story.scene.actionLabel || '') : (next && next.label || ''),
       text: (b.textContent || '').trim(),
       visible: b.getClientRects().length > 0,
       disabled: b.disabled === true,
@@ -2085,7 +2105,7 @@ async function acceptRecommended(cdp, commissionId, label, { enableHook = true, 
   })()`);
   requireFeature('ACCEPT ' + label + ' 港口故事卡显示真实投影对应的可接委托',
     clicked.ok && clicked.commissionId === commissionId && clicked.visible && clicked.disabled === false && clicked.h >= 44 &&
-      (resumeTicket ? clicked.text.startsWith('继续') : clicked.nextId === commissionId && clicked.text === (clicked.sceneActionLabel || clicked.nextLabel)),
+      (resumeTicket ? clicked.text.startsWith('继续') : clicked.nextId === commissionId && clicked.text === clicked.expectedActionLabel),
     J({ clicked, beforeHref, resumeTicket }));
   await pressVisible(cdp, selector, label + ' 港口故事卡动作');
   /* 接新单要签新票；首次续单必须保留关闭标签前的原票。 */
@@ -2386,7 +2406,7 @@ async function runFullFlow(cdp, browser, newPage, campaign, commissions) {
       !!recommendation.storySummary && !!recommendation.projectedSummary &&
       recommendation.storySummary === expectedPortStorySummary(recommendation) &&
       recommendation.storyState === 'current' && recommendation.actionVisible === true &&
-      recommendation.actionDisabled === false && recommendation.actionText === (recommendation.sceneActionLabel || recommendation.nextLabel) &&
+      recommendation.actionDisabled === false && recommendation.actionText === recommendation.expectedActionLabel &&
       !!recommendation.actionRect && recommendation.actionRect.h >= 44 && recommendation.actionRect.w >= 44,
     J(recommendation));
   gate('PORT 首单与内容驱动的 W5E 第一单一致', recommendation.commissionId === WORLD_WORK_ROUTE[0].commissionId,
@@ -2431,6 +2451,9 @@ async function runFullFlow(cdp, browser, newPage, campaign, commissions) {
         ok: !!view,
         nextId: view && view.story && view.story.nextAction ? view.story.nextAction.commissionId || null : null,
         sceneActionLabel: view && view.story && view.story.scene ? (view.story.scene.actionLabel || '') : '',
+        expectedActionLabel: view && view.story && view.story.scene && view.story.scene.actionKind === 'chapter-submit'
+          && view.story.nextActionV2 && view.story.nextActionV2.kind === 'chapter-submit'
+          ? (view.story.scene.actionLabel || '') : (view && view.story && view.story.nextAction ? (view.story.nextAction.label || '') : ''),
         buttonId: button ? button.id : '',
         actionText: button ? (button.textContent || '').trim() : '',
       };
@@ -2441,7 +2464,7 @@ async function runFullFlow(cdp, browser, newPage, campaign, commissions) {
     gate('PORT ' + recommendation.commissionId + ' 主卡来自真实投影且 DOM 动作与投影一致',
       boardView.ok === true && boardView.nextId === recommendation.commissionId &&
         boardView.buttonId === 'port-story-' + recommendation.commissionId &&
-        boardView.actionText === (boardView.sceneActionLabel || recommendation.nextLabel),
+        boardView.actionText === boardView.expectedActionLabel,
       J({ boardView, nextLabel: recommendation.nextLabel, completes }));
 
     const commissionId = recommendation.commissionId;
@@ -3112,9 +3135,13 @@ async function phaseCrossoverSurfaceAndRecordOnce(cdp, newPage) {
         } : null,
       }));
     };
+    const pickContinuity = (view) => {
+      const rows = view && view.story && Array.isArray(view.story.continuity) ? view.story.continuity : [];
+      return rows.map((row) => ({ id: row.id, text: row.text, conditional: row.conditional }));
+    };
     const portView = await api.careerView({ surface: 'port' });
     const journalView = await api.careerView({ surface: 'journal' });
-    return { port: pick(portView), journal: pick(journalView) };
+    return { port: pick(portView), journal: pick(journalView), continuityPort: pickContinuity(portView), continuityJournal: pickContinuity(journalView) };
   })()`);
   const prePortCross = beforeRender.port[0] || null;
   gate('XOVER 双方接受后 careerView.story.crossovers 真实出现该对（open 面，渲染前只读）',

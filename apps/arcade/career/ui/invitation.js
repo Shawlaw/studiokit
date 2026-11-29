@@ -167,9 +167,16 @@
     const narrative = narrativeOf(ctx, invitation);
     const copy = ctx.storyCopy && isObject(ctx.storyCopy.professions) ? ctx.storyCopy.professions[invitation.gameId] : null;
     if (isObject(copy)) {
-      narrative.freshIntro = typeof copy.firstArrival === 'string' && copy.firstArrival ? [copy.firstArrival] : narrative.freshIntro;
+      const formalIntro = mode === 'freshIntro'
+        ? (pendingFirstArrival ? copy.firstArrival : copy.firstLetter)
+        : copy.laterLetter;
+      narrative.freshIntro = typeof formalIntro === 'string' && formalIntro ? [formalIntro] : narrative.freshIntro;
       narrative.existingIntro = typeof copy.laterLetter === 'string' && copy.laterLetter ? copy.laterLetter : narrative.existingIntro;
       narrative.npc = typeof copy.roleLabel === 'string' && copy.roleLabel ? copy.roleLabel : narrative.npc;
+      narrative.acceptLabel = typeof copy.acceptedLabel === 'string' && copy.acceptedLabel ? copy.acceptedLabel : narrative.acceptLabel;
+      narrative.deferLabel = typeof copy.deferLabel === 'string' && copy.deferLabel ? copy.deferLabel : narrative.deferLabel;
+      narrative.retry = typeof copy.retry === 'string' && copy.retry ? copy.retry : narrative.retry;
+      narrative.leaveLabel = typeof copy.repeat === 'string' && copy.repeat ? copy.repeat : narrative.leaveLabel;
     }
     const intro = paragraphsOf(narrative[mode]);
     const firstCommission = created ? projectedCommission(view, invitation, narrative) : null;
@@ -401,7 +408,7 @@
     } catch (err) { result = { ok: false }; }
     if (!isObject(result) || result.ok !== true) {
       state.busy = false;
-      state.status = '这封邀请这会儿没能收下，你想再试一次吗？';
+      state.status = cleanText(state.model.narrative.retry) || '这封邀请这会儿没能收下，你想再试一次吗？';
       renderModel(state, state.model, state.status);
       announce(state.context, state.status);
       return { ok: false };
