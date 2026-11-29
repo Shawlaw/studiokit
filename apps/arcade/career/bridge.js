@@ -3662,6 +3662,7 @@
         var last = internal.commissionLastResult || {};
         var actionStatus = cleanText(projection.story.actionStatus);
         var activeRuns = facts.context.activeRuns || [];
+        var paused = Object.keys(rows).some(function (professionId) { return isObject(rows[professionId]) && rows[professionId].paused === true; });
         var conditions = {
           '已接受但未建 run': accepted.length > 0 && activeRuns.length === 0 && !(facts.context.clearedCommissions || []).length,
           '已签发/进行中': activeRuns.length > 0 || actionStatus === 'issued' || actionStatus === 'active',
@@ -3669,17 +3670,18 @@
           '已成功': last.ok === true,
           '已失败/放弃': last.ok === false,
           '邀请已读未接受': accepted.length === 0 && !!(state && isObject(state.clues) && Object.keys(state.clues).some(function (id) { return state.clues[id] && state.clues[id].openedAt; })),
-          '职业搁置': accepted.length > 0 && !projection.story.nextAction,
+          '职业搁置': paused,
           '目录加载中': !facts.context.bridgeCoreAuthority,
-          '前置尚未达标': accepted.length > 0 && !projection.story.nextAction && (facts.context.availableIds || []).length === 0,
+          '前置尚未达标': actionStatus === 'locked' || last.reason === 'locked',
           '票据异常': last.reason === 'ticket-mismatch',
           '结算重复': last.duplicate === true,
           '终局未成功': !!last.approach && last.ok === false,
           '迁移旧档': internal.careerMigrationApplied === true,
           '空经历': !(facts.context.clearedCommissions || []).length && !(projection.story.history || []).length,
-          '空工作': accepted.length > 0 && !projection.story.nextAction && !(facts.context.availableIds || []).length,
+          '空工作': accepted.length > 0 && !paused && !projection.story.nextAction && !(facts.context.availableIds || []).length && actionStatus !== 'locked',
         };
-        projection.story.recoveryStates = Object.keys(internal.storyContinuityContent.states).map(function (key) {
+        var recoveryPriority = ['目录加载中', '票据异常', '终局未成功', '结算重复', '已成功', '已失败/放弃', '达标未提交', '已签发/进行中', '职业搁置', '前置尚未达标', '邀请已读未接受', '已接受但未建 run', '迁移旧档', '空经历', '空工作'];
+        projection.story.recoveryStates = recoveryPriority.map(function (key) {
           return conditions[key] ? continuityModule.resolveState(internal.storyContinuityContent, key) : null;
         }).filter(Boolean);
         projection.story.recovery = projection.story.recoveryStates[0] || null;

@@ -65,4 +65,12 @@ check('CONT-07 15 条状态文案均有生产映射与投影出口', () => {
   assert.ok(bridge.includes('continuityModule.resolveState'));
 });
 
+check('CONT-08 状态条件互斥且职业搁置只认 paused 事实', () => {
+  const bridge = fs.readFileSync(path.join(repo, 'apps/arcade/career/bridge.js'), 'utf8');
+  assert.ok(bridge.includes("rows[professionId].paused === true"));
+  assert.ok(bridge.includes("actionStatus === 'locked'"));
+  assert.ok(bridge.includes('var recoveryPriority ='));
+  assert.ok(!/'职业搁置': accepted\.length > 0 && !projection\.story\.nextAction/.test(bridge));
+});
+
 console.log(`\n${checks}/${checks} checks passed`);
