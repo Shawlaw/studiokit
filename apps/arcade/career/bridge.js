@@ -3503,7 +3503,14 @@
         storyReadSceneIds: scenes.slice(-64),
         storyContinuityReadIds: echoes.slice(-64),
       });
-      return saveState(state);
+      return saveState(state).then(function (result) {
+        if (result && result.ok === true) {
+          var discovery = readGlobal('discovery');
+          internal.discoveryState = discovery && typeof discovery.normalizeState === 'function'
+            ? discovery.normalizeState(state) : clone(state);
+        }
+        return result;
+      });
     });
   }
 
@@ -3652,8 +3659,30 @@
           return continuityModule.resolveCrossover(internal.storyContinuityContent, row.id, { acceptedGameIds: acceptedGames, facts: committed });
         }).filter(function (row) { return row && readEchoIds.indexOf(row.id) < 0; });
         projection.story.continuity = crossovers;
-        var recoveryKey = !facts.context.bridgeCoreAuthority ? '目录加载中' : (!accepted.length ? '空工作' : null);
-        projection.story.recovery = recoveryKey ? continuityModule.resolveState(internal.storyContinuityContent, recoveryKey) : null;
+        var last = internal.commissionLastResult || {};
+        var actionStatus = cleanText(projection.story.actionStatus);
+        var activeRuns = facts.context.activeRuns || [];
+        var conditions = {
+          '已接受但未建 run': accepted.length > 0 && activeRuns.length === 0 && !(facts.context.clearedCommissions || []).length,
+          '已签发/进行中': activeRuns.length > 0 || actionStatus === 'issued' || actionStatus === 'active',
+          '达标未提交': actionStatus === 'ready-to-submit',
+          '已成功': last.ok === true,
+          '已失败/放弃': last.ok === false,
+          '邀请已读未接受': accepted.length === 0 && !!(state && isObject(state.clues) && Object.keys(state.clues).some(function (id) { return state.clues[id] && state.clues[id].openedAt; })),
+          '职业搁置': accepted.length > 0 && !projection.story.nextAction,
+          '目录加载中': !facts.context.bridgeCoreAuthority,
+          '前置尚未达标': accepted.length > 0 && !projection.story.nextAction && (facts.context.availableIds || []).length === 0,
+          '票据异常': last.reason === 'ticket-mismatch',
+          '结算重复': last.duplicate === true,
+          '终局未成功': !!last.approach && last.ok === false,
+          '迁移旧档': internal.careerMigrationApplied === true,
+          '空经历': !(facts.context.clearedCommissions || []).length && !(projection.story.history || []).length,
+          '空工作': accepted.length > 0 && !projection.story.nextAction && !(facts.context.availableIds || []).length,
+        };
+        projection.story.recoveryStates = Object.keys(internal.storyContinuityContent.states).map(function (key) {
+          return conditions[key] ? continuityModule.resolveState(internal.storyContinuityContent, key) : null;
+        }).filter(Boolean);
+        projection.story.recovery = projection.story.recoveryStates[0] || null;
       }
       return projection;
     }).catch(function (err) {
@@ -6292,7 +6321,10 @@
     };
     api.applyCareerMigration = function (snapshot, plan) {
       var mod = readGlobal('migration');
-      return mod && typeof mod.apply === 'function' ? mod.apply(snapshot, plan) : snapshot;
+      if (!mod || typeof mod.apply !== 'function') return snapshot;
+      var applied = mod.apply(snapshot, plan);
+      if (plan && Array.isArray(plan.writes) && plan.writes.length) internal.careerMigrationApplied = true;
+      return applied;
     };
     api.commissionRun = null;
     api.items = null;

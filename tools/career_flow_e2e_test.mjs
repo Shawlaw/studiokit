@@ -1646,7 +1646,7 @@ async function phaseInvitationAndArrival(cdp, gameId) {
   const firstNarrative = NARRATIVE_BY_PROFESSION[invitation.professionId] || {};
   const formalProfession = STORY_PROFESSIONS[invitation.gameId] || {};
   const firstActionLabel = firstNarrative.firstActionLabel || '接受这份工作';
-  const firstExitLabel = formalProfession.repeat || firstNarrative.exitLabel;
+  const firstExitLabel = firstNarrative.exitLabel;
   const firstStart = await cdp.evaluate(`(() => {
     const panel = document.querySelector('[data-career-panel="arrival"]');
     const button = panel && panel.querySelector('[data-action="start-first-commission"]');
@@ -2006,8 +2006,15 @@ async function checkPortArrivalCompact(cdp) {
     const hit = homeRect ? document.elementFromPoint(homeRect.left + homeRect.width / 2, homeRect.top + homeRect.height / 2) : null;
     const workTab = panel && panel.querySelector('[role="tablist"] [data-tab="work"]');
     const hangar = panel && panel.querySelector('[data-tool="hangar"]');
+    const expand = panel && panel.querySelector('.ac-career-ui__story-expand');
+    const expandRect = expand && expand.getBoundingClientRect();
+    const expandHit = expandRect ? document.elementFromPoint(expandRect.left + expandRect.width / 2, expandRect.top + expandRect.height / 2) : null;
     resolve({
       height: innerHeight,
+      expand: expandRect ? {
+        h: Math.round(expandRect.height), top: Math.round(expandRect.top), bottom: Math.round(expandRect.bottom),
+        hit: expand.contains(expandHit), inViewport: expandRect.top >= 0 && expandRect.bottom <= innerHeight,
+      } : null,
       home: homeRect ? {
         h: Math.round(homeRect.height), top: Math.round(homeRect.top), bottom: Math.round(homeRect.bottom),
         hit: home.contains(hit), inViewport: homeRect.top >= 0 && homeRect.bottom <= innerHeight,
@@ -2019,7 +2026,18 @@ async function checkPortArrivalCompact(cdp) {
   })))`);
   gate('PORT 375×548 首次到港无需滚动即可看到并点到推荐单（0.22 出航入口等价为世界工作）',
     !!(placement.home && placement.home.hit && placement.home.inViewport && placement.home.h >= 44 &&
-      placement.workTabH >= 44 && placement.hangarH >= 44), J(placement));
+      placement.workTabH >= 44 && placement.hangarH >= 44 &&
+      !!(placement.expand && placement.expand.hit && placement.expand.inViewport && placement.expand.h >= 44)), J(placement));
+  await pressVisible(cdp, '[data-career-panel="town"] .ac-career-ui__story-expand', '展开正式剧情');
+  const sceneId = await cdp.evaluate(`document.querySelector('[data-career-panel="town"] [data-scene-id]')?.getAttribute('data-scene-id') || ''`);
+  const readResult = await cdp.evaluate(`(async () => window.ArcadeCareer.markStoryRead(${J(sceneId)}))()`);
+  const sceneRead = await cdp.evaluate(`(() => {
+    const scene = document.querySelector('[data-career-panel="town"] [data-scene-id]');
+    const id = scene && scene.getAttribute('data-scene-id');
+    const cursor = window.ArcadeCareer.state().narrativeCursor || {};
+    return { id, read: !!id && Array.isArray(cursor.storyReadSceneIds) && cursor.storyReadSceneIds.includes(id), expanded: scene && scene.classList.contains('ac-career-ui__chapter--expanded') };
+  })()`);
+  gate('PORT 短视口展开后正式正文可达且阅读游标真实落盘', readResult && readResult.ok === true && sceneRead.read === true && sceneRead.expanded === true, J({ sceneRead, readResult }));
   await cdp.send('Emulation.setDeviceMetricsOverride', { ...viewport, width: 390, height: 844 });
   await sleep(150);
   await pressVisible(cdp, '[data-career-panel="town"] [role="tablist"] [data-tab="work"]', '工作页');

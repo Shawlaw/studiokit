@@ -874,8 +874,8 @@ html.ac-career-ui-scroll-lock body {
 /* Short PWA viewports keep the primary port action above the fixed footer. */
 @media (max-height: 620px) {
   .ac-career-ui__panel {
-    gap: var(--ac-career-ui-space-2);
-    padding: 12px;
+    gap: 4px;
+    padding: 8px;
   }
 
   .ac-career-ui__body > .ac-career-ui__stack {
@@ -908,9 +908,7 @@ html.ac-career-ui-scroll-lock body {
 
   .ac-career-ui__chapter {
     gap: 0;
-    max-height: 28px;
     padding: 4px 8px;
-    overflow: hidden;
   }
 
   .ac-career-ui__chapter-paragraphs {
@@ -918,6 +916,16 @@ html.ac-career-ui-scroll-lock body {
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 1;
     overflow: hidden;
+  }
+
+  .ac-career-ui__chapter-paragraphs:not(.ac-career-ui__chapter-paragraphs--primary) {
+    display: none;
+  }
+
+  .ac-career-ui__chapter--expanded .ac-career-ui__chapter-paragraphs {
+    display: block;
+    -webkit-line-clamp: unset;
+    overflow: visible;
   }
 }
 

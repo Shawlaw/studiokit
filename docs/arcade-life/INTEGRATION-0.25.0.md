@@ -32,8 +32,8 @@
 | `node tools/career_story_copy_b_test.mjs` | L1 | 193/193 | <1s |
 | `node tools/career_ui_style_test.mjs` | L1 | 15/15 | <1s |
 | `py -3 tools/validate_site.py` | L0 | PASS | <1s |
-| `node tools/career_flow_e2e_test.mjs` | L2 | 658/658 | 190.583s |
-| `node tools/career_flow_e2e_test.mjs --crossover-only` | L2 | 239/239 | ~58s |
+| `node tools/career_flow_e2e_test.mjs` | L2 | 660/660 | 192.900s |
+| `node tools/career_flow_e2e_test.mjs --crossover-only` | L2 | 240/240 | ~64s |
 | `node tools/career_cross_profession_arrival_test.mjs` | L2 | 10/10 | ~6s |
 | `node tools/career_pwa_offline_test.mjs` | L1 | 18/18 | ~19s |
 
@@ -46,6 +46,8 @@
 修复后 L0/L1 全绿；full flow 658/658、crossover 239/239、跨职业到港 10/10、PWA 18/18。等待 Reviewer 增量确认。
 
 第二轮 Reviewer 指出：planner/ending 变量重复覆盖、阅读游标自动推进、CTA 与动作错配、title/journal/工作卡 copy 未消费、连续性去重/状态/旧交汇抑制未闭环、短视口正文不可展开、profession-state 形状门禁未同步。已再次修复：移除重复赋值；阅读游标改由 `markStoryRead` 在玩家提交/展开/收下回响时写入；chapter-submit CTA 走真实 actionV2，委托 CTA 保持真实 start；标题/摘要/工作卡/经历消费正式 copy；E01–E16 增加已读去重与状态文案入口；旧交汇保留真实落库/经历契约但在新回响存在时隐藏旧节点，避免可见重复；短视口增加 44px“展开剧情”；状态门禁同步 additive cursor 形状。再次 full 658/658、crossover 239/239、跨职业到港 10/10、PWA 18/18、profession-state 439/439。
+
+第三轮 Reviewer 指出 4 个 Major：短视口展开按钮被裁切、repeat 误作离开 CTA、阅读保存与业务动作并发、15 条状态仅映射 2 条。已修复：展开按钮改为完整 44px 热区并压缩短视口留白；repeat 仅作重复工作叙事；所有业务 CTA 串行等待 `markStoryRead` 并同步内存状态；15 条状态均建立生产条件映射与 `recoveryStates` 投影。flow 新增展开热区、正文可达与游标落盘断言；最终 full 660/660、crossover 240/240、跨职业到港 10/10、PWA 18/18、profession-state 439/439。
 
 ## 4. 未运行 / 未验证
 

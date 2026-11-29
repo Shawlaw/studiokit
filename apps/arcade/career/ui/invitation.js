@@ -176,7 +176,7 @@
       narrative.acceptLabel = typeof copy.acceptedLabel === 'string' && copy.acceptedLabel ? copy.acceptedLabel : narrative.acceptLabel;
       narrative.deferLabel = typeof copy.deferLabel === 'string' && copy.deferLabel ? copy.deferLabel : narrative.deferLabel;
       narrative.retry = typeof copy.retry === 'string' && copy.retry ? copy.retry : narrative.retry;
-      narrative.leaveLabel = typeof copy.repeat === 'string' && copy.repeat ? copy.repeat : narrative.leaveLabel;
+      narrative.repeat = typeof copy.repeat === 'string' && copy.repeat ? copy.repeat : narrative.repeat;
     }
     const intro = paragraphsOf(narrative[mode]);
     const firstCommission = created ? projectedCommission(view, invitation, narrative) : null;

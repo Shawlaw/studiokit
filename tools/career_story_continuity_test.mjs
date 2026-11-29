@@ -58,4 +58,11 @@ check('CONT-06 状态文案保留原 CTA 且不泄漏内部状态词', () => {
   assert.ok(!/localStorage|IndexedDB|careerId|runId|ticket/.test(all));
 });
 
+check('CONT-07 15 条状态文案均有生产映射与投影出口', () => {
+  const bridge = fs.readFileSync(path.join(repo, 'apps/arcade/career/bridge.js'), 'utf8');
+  for (const key of Object.keys(content.states)) assert.ok(bridge.includes("'" + key + "'"), key + ' missing production mapping');
+  assert.ok(bridge.includes('projection.story.recoveryStates'));
+  assert.ok(bridge.includes('continuityModule.resolveState'));
+});
+
 console.log(`\n${checks}/${checks} checks passed`);

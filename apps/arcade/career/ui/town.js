@@ -916,9 +916,9 @@
     let action = null;
     const commitRead = () => {
       if (typeof context.markStoryRead === 'function' && isObject(story.scene)) {
-        const pending = context.markStoryRead(story.scene.sceneId);
-        if (pending && typeof pending.catch === 'function') pending.catch(() => {});
+        return Promise.resolve(context.markStoryRead(story.scene.sceneId)).catch(() => null);
       }
+      return Promise.resolve(null);
     };
     const chapterHandoff = isObject(story.scene) && cleanText(story.scene.actionKind) === 'chapter-submit'
       && isObject(actionV2) && cleanText(actionV2.kind) === 'chapter-submit';
@@ -927,7 +927,7 @@
         id: 'port-next-v2-' + actionV2.kind,
         label: cleanText(story.scene.actionLabel) || cleanText(actionV2.label) || '继续这段故事',
         kind: 'primary',
-        onClick: () => { commitRead(); return runNextAction(context, actionV2, status); },
+        onClick: () => commitRead().then(() => runNextAction(context, actionV2, status)),
       };
     } else if (nextId && (!commission || typeof commission.start !== 'function')) {
       action = null;
@@ -936,14 +936,14 @@
         id: 'port-story-' + nextId,
         label: continuing ? continuationLabel(row) : (cleanText(next && next.label) || '继续这段故事'),
         kind: 'primary',
-        onClick: () => { commitRead(); return startPortCommission(context, nextId, { continuing, status }); },
+        onClick: () => commitRead().then(() => startPortCommission(context, nextId, { continuing, status })),
       };
     } else if (actionV2) {
       action = {
         id: 'port-next-v2-' + actionV2.kind,
         label: cleanText(story.scene && story.scene.actionLabel) || cleanText(actionV2.label) || '继续这段故事',
         kind: 'primary',
-        onClick: () => { commitRead(); return runNextAction(context, actionV2, status); },
+        onClick: () => commitRead().then(() => runNextAction(context, actionV2, status)),
       };
     }
     if (isObject(story.scene) && Array.isArray(story.scene.choices) && story.scene.choices.length) {
@@ -1485,7 +1485,7 @@
         section.appendChild(name);
       }
       const body = doc.createElement('p');
-      body.className = 'ac-career-ui__chapter-paragraphs';
+      body.className = 'ac-career-ui__chapter-paragraphs' + (index === 0 ? ' ac-career-ui__chapter-paragraphs--primary' : '');
       body.textContent = cleanText(paragraph);
       section.appendChild(body);
     });
@@ -1553,10 +1553,8 @@
       confirm.id = 'port-story-' + idText(story.nextAction && story.nextAction.commissionId || story.nextActionV2 && story.nextActionV2.commissionId || 'ending');
       confirm.className = 'ac-career-ui__ending-confirm';
       confirm.textContent = '确认这条路';
-      confirm.addEventListener('click', () => {
-        if (typeof context.markStoryRead === 'function') context.markStoryRead(scene.sceneId);
-        context.startEnding && context.startEnding(selected);
-      });
+      confirm.addEventListener('click', () => Promise.resolve(context.markStoryRead && context.markStoryRead(scene.sceneId))
+        .catch(() => null).then(() => context.startEnding && context.startEnding(selected)));
       wrap.appendChild(confirm);
       return wrap;
     }
@@ -1573,17 +1571,17 @@
       button.id = 'port-story-' + (nextId || 'scene-' + cleanText(scene.sceneId).replace(/[^a-z0-9-]/gi, ''));
       button.className = 'ac-career-ui__ending-confirm';
       button.textContent = label;
-      button.addEventListener('click', () => {
-        if (typeof context.markStoryRead === 'function') context.markStoryRead(scene.sceneId);
-        if (nextId) {
-          const continuing = ['issued', 'active', 'ready-to-submit'].indexOf(cleanText(story && story.actionStatus)) >= 0
-            || !!(action && ['commission-resume', 'commission-submit'].indexOf(action.kind) >= 0);
-          return startPortCommission(context, nextId, { continuing, status });
-        }
-        if (action) return runNextAction(context, action, status);
-        if (typeof context.openMailbox === 'function') return context.openMailbox();
-        if (typeof context.openCampaign === 'function') return context.openCampaign();
-      });
+      button.addEventListener('click', () => Promise.resolve(context.markStoryRead && context.markStoryRead(scene.sceneId))
+        .catch(() => null).then(() => {
+          if (nextId) {
+            const continuing = ['issued', 'active', 'ready-to-submit'].indexOf(cleanText(story && story.actionStatus)) >= 0
+              || !!(action && ['commission-resume', 'commission-submit'].indexOf(action.kind) >= 0);
+            return startPortCommission(context, nextId, { continuing, status });
+          }
+          if (action) return runNextAction(context, action, status);
+          if (typeof context.openMailbox === 'function') return context.openMailbox();
+          if (typeof context.openCampaign === 'function') return context.openCampaign();
+        }));
       wrap.appendChild(button);
     });
     if (cleanText(scene.deferLabel)) {
@@ -1591,10 +1589,8 @@
       defer.type = 'button';
       defer.className = 'ac-career-ui__action ac-career-ui__action--secondary';
       defer.textContent = cleanText(scene.deferLabel);
-      defer.addEventListener('click', () => {
-        if (typeof context.markStoryRead === 'function') context.markStoryRead(scene.sceneId);
-        if (typeof context.openTown === 'function') return context.openTown();
-      });
+      defer.addEventListener('click', () => Promise.resolve(context.markStoryRead && context.markStoryRead(scene.sceneId))
+        .catch(() => null).then(() => typeof context.openTown === 'function' && context.openTown()));
       wrap.appendChild(defer);
     }
     return wrap.childNodes.length ? wrap : null;
@@ -1685,12 +1681,17 @@
       readEcho.type = 'button';
       readEcho.className = 'ac-career-ui__action ac-career-ui__action--secondary';
       readEcho.textContent = '收下这句话';
-      readEcho.addEventListener('click', () => {
-        if (typeof context.markStoryRead === 'function') context.markStoryRead(null, story.continuity[0].id);
-        echoWrap.remove();
-      });
+      readEcho.addEventListener('click', () => Promise.resolve(context.markStoryRead && context.markStoryRead(null, story.continuity[0].id))
+        .catch(() => null).then(() => echoWrap.remove()));
       echoWrap.appendChild(readEcho);
       content.appendChild(echoWrap);
+    }
+    if (story.recovery && !story.nextAction) {
+      const recovery = docOfPort().createElement('p');
+      recovery.className = 'ac-career-ui__caption';
+      recovery.setAttribute('data-story-recovery', cleanText(story.recovery.key));
+      recovery.textContent = cleanText(story.recovery.text);
+      content.appendChild(recovery);
     }
     const storyCard = components.StoryCard(portStoryProps(context, view, continuations, status));
     if (isObject(story.actionIntent) && typeof storyCard.setAttribute === 'function') {
