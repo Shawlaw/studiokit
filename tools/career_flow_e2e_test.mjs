@@ -1501,6 +1501,7 @@ async function phaseInvitationAndArrival(cdp, gameId) {
     return { body: body ? (body.textContent || '').trim().slice(0, 500) : null, address: address ? (address.textContent || '').trim() : null, sender: sender ? (sender.textContent || '').trim() : null };
   })()`);
   gate('LETTER 信件给出身份线索、地址与旧港去向', !!(letter.body && letter.body.length > 20 && letter.address), J(letter));
+  const before = await cdp.evaluate('location.href');
   const beforeAcceptance = await careerIdentitySnapshot(cdp);
   gate('LETTER 读信、暂缓和续读后仍无生涯身份与职业 run',
     beforeAcceptance.ok === true && beforeAcceptance.originGameId === null && beforeAcceptance.professions.length === 0 &&
