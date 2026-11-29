@@ -876,24 +876,26 @@ html.ac-career-ui-scroll-lock body {
     padding-top: var(--ac-career-ui-space-2);
   }
 
-  .ac-career-ui__chapter {
-    display: none;
-  }
-
   .ac-career-ui__scene,
   .ac-career-ui__chapter-speaker {
     display: none;
   }
 
+  .ac-career-ui__story-summary {
+    display: none;
+  }
+
   .ac-career-ui__chapter {
-    gap: 4px;
-    padding: 8px;
+    gap: 0;
+    max-height: 28px;
+    padding: 4px 8px;
+    overflow: hidden;
   }
 
   .ac-career-ui__chapter-paragraphs {
     display: -webkit-box;
     -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
+    -webkit-line-clamp: 1;
     overflow: hidden;
   }
 }

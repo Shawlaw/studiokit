@@ -39,6 +39,12 @@
 
 集成中真实浏览器门禁发现两处问题并修复：场景 SVG 相对路径在游戏页误解析为 `games/career/...`；375×548 短视口场景段落推低主行动。已改为按 `careerDir/base` 解析资产并在 ≤620px 高视口隐藏场景节点；修复后 full 658/658、PWA 18/18、crossover 239/239。未降低断言。
 
+## 3.1 独立复审与修复
+
+首轮 Reviewer：`REQUEST_CHANGES`，3 Blocker（scene 事实/游标/CTA 断链、96 份 copy 与 16 引入无消费者、E01–E16/状态文案未接入）、1 Major（短视口隐藏整章）、3 Minor（场景 alt、未加载的全局 tokens.css、基线表述）。已修复：从真实 story snapshot 取 quests/claims/wallet/profile，按 C4 才加载 ending；chapterPlan/endingRoute 改为真实投影；narrativeCursor 增加纯阅读游标并在 careerView 完成前串行写入，避免与 commission.start 代次竞争；港口 StoryCard 消费正式 actionLabel 与 storyBrief，邀请/消息消费正式 firstArrival/laterLetter，收据消费 storySuccess；E01–E16 按已接受游戏与 committed facts 解析并抑制旧交汇重复；短视口仅隐藏插画/说话人、正文保留单行可达；场景 alt 从 manifest label 生成；删除未加载的全局 tokens.css。flow 测试同步到 0.25 正式文案/CTA 契约，未降低业务断言。
+
+修复后 L0/L1 全绿；full flow 658/658、crossover 239/239、跨职业到港 10/10、PWA 18/18。等待 Reviewer 增量确认。
+
 ## 4. 未运行 / 未验证
 
 - L3 release / full profile：NOT_RUN（本版本未获发布授权）。

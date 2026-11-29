@@ -165,6 +165,12 @@
     const created = !!(createdHere || arrivedFromLetter);
     const mode = created || (!established && !(acceptedResult && acceptedResult.created === false)) ? 'freshIntro' : 'existingIntro';
     const narrative = narrativeOf(ctx, invitation);
+    const copy = ctx.storyCopy && isObject(ctx.storyCopy.professions) ? ctx.storyCopy.professions[invitation.gameId] : null;
+    if (isObject(copy)) {
+      narrative.freshIntro = typeof copy.firstArrival === 'string' && copy.firstArrival ? [copy.firstArrival] : narrative.freshIntro;
+      narrative.existingIntro = typeof copy.laterLetter === 'string' && copy.laterLetter ? copy.laterLetter : narrative.existingIntro;
+      narrative.npc = typeof copy.roleLabel === 'string' && copy.roleLabel ? copy.roleLabel : narrative.npc;
+    }
     const intro = paragraphsOf(narrative[mode]);
     const firstCommission = created ? projectedCommission(view, invitation, narrative) : null;
     return {

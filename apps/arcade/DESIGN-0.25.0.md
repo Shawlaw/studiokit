@@ -1,7 +1,7 @@
 # Arcade 0.25.0：留一盏灯（运行时接入）
 
 - 版本：0.25.0 / SW `studiokit-arcade-0.25.0-v1`
-- 基线：0.24.6 候选 `6f83b8b`
+- 基线：0.24.6 任务状态提交 `6f83b8b`（0.24.6 候选为 `3098af0`）
 - 状态：本地发布候选，未 push、未发布、无 `PUBLISH_TO_MAIN`
 - 验证：[`INTEGRATION-0.25.0.md`](../../docs/arcade-life/INTEGRATION-0.25.0.md)
 

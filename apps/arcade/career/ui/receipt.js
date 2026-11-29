@@ -1266,6 +1266,8 @@
     const view = isObject(projection.view) ? projection.view : null;
     const commission = view && Array.isArray(view.commissions)
       ? view.commissions.find((row) => isObject(row) && row.commissionId === fields.commissionId) : null;
+    const storySuccess = cleanText(commission && commission.storySuccess);
+    if (storySuccess) return storySuccess;
     const title = cleanText(commission && commission.title);
     return title ? title + '已登记。' : '这趟活儿已经结清。';
   }

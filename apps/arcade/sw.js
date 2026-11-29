@@ -124,7 +124,6 @@ const CORE_PATHS = [
   './career/content/story-professions-3.json',
   './career/content/story-professions-4.json',
   './career/art/manifest.json',
-  './career/art/tokens.css',
   './career/art/assets/c0.svg',
   './career/art/assets/c1.svg',
   './career/art/assets/c2.svg',

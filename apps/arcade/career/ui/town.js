@@ -906,27 +906,31 @@
     const title = cleanText(narrative.storyTitle) || cleanText(actionV2 && actionV2.label) || cleanText(next && next.label) || cleanText(row && row.title);
     /* 摘要必须与当前动作同源：替代路线说明只在没有真实委托摘要时兜底，
        避免出现「动作是外堤清障、摘要却讲另一单」的错位文案。 */
-    const summary = cleanText(narrative.storySummary)
+    const summary = cleanText(row && row.storyBrief)
+      || cleanText(narrative.storySummary)
       || cleanText(row && row.summary)
       || cleanText(row && row.objectiveText)
       || (alternative && alternative.offer);
     let action = null;
-    if (actionV2) {
-      action = {
-        id: 'port-next-v2-' + actionV2.kind,
-        label: cleanText(actionV2.label) || '继续这段故事',
-        kind: 'primary',
-        onClick: () => runNextAction(context, actionV2, status),
-      };
-    } else if (nextId && (!commission || typeof commission.start !== 'function')) {
+    if (nextId && (!commission || typeof commission.start !== 'function')) {
       action = null;
     } else if (nextId) {
       action = {
         id: 'port-story-' + nextId,
-        label: continuing ? continuationLabel(row) : (cleanText(next && next.label) || '继续这段故事'),
+        label: cleanText(story.scene && story.scene.actionLabel) || (continuing ? continuationLabel(row) : (cleanText(next && next.label) || '继续这段故事')),
         kind: 'primary',
         onClick: () => startPortCommission(context, nextId, { continuing, status }),
       };
+    } else if (actionV2) {
+      action = {
+        id: 'port-next-v2-' + actionV2.kind,
+        label: cleanText(story.scene && story.scene.actionLabel) || cleanText(actionV2.label) || '继续这段故事',
+        kind: 'primary',
+        onClick: () => runNextAction(context, actionV2, status),
+      };
+    }
+    if (isObject(story.scene) && Array.isArray(story.scene.choices) && story.scene.choices.length) {
+      action = null;
     }
     return {
       eyebrow: cleanText(narrative.storyEyebrow) || '正在发生的故事',
@@ -1450,7 +1454,9 @@
         assetUrl = base.replace(/\/?$/, '/') + 'career/art/assets/' + assetKey + '.svg';
       }
       image.src = assetUrl;
-      image.alt = '';
+      const manifest = context && Array.isArray(context.storyAssets) ? context.storyAssets : [];
+      const asset = manifest.find((row) => isObject(row) && cleanText(row.condition) === assetKey);
+      image.alt = cleanText(asset && asset.label) || '剧情场景插图';
       section.appendChild(image);
     }
     scene.paragraphs.forEach((paragraph, index) => {
@@ -1473,6 +1479,89 @@
       section.appendChild(route);
     }
     return section;
+  }
+
+  function portStorySceneActions(scene, context, story, status) {
+    if (!isObject(scene)) return null;
+    const doc = docOfPort();
+    const wrap = doc.createElement('div');
+    wrap.className = 'ac-career-ui__stack ac-career-ui__stack--small';
+    wrap.setAttribute('data-scene-actions', cleanText(scene.sceneId));
+    const choices = Array.isArray(scene.choices) ? scene.choices.filter((row) => isObject(row) && cleanText(row.approach)) : [];
+    if (choices.length) {
+      const fieldset = doc.createElement('fieldset');
+      fieldset.className = 'ac-career-ui__ending-choices';
+      const legend = doc.createElement('legend');
+      legend.textContent = '选择你要走的路';
+      fieldset.appendChild(legend);
+      let selected = '';
+      choices.forEach((choice) => {
+        const label = doc.createElement('label');
+        label.className = 'ac-career-ui__ending-choice';
+        const radio = doc.createElement('input');
+        radio.type = 'radio';
+        radio.name = 'ac-story-approach-' + cleanText(scene.sceneId).replace(/[^a-z0-9-]/gi, '');
+        radio.value = cleanText(choice.approach);
+        radio.checked = selected ? false : true;
+        if (!selected) selected = radio.value;
+        radio.addEventListener('change', () => { if (radio.checked) selected = radio.value; });
+        label.appendChild(radio);
+        const title = doc.createElement('span');
+        title.className = 'ac-career-ui__ending-choice-title';
+        title.textContent = cleanText(choice.label);
+        label.appendChild(title);
+        if (cleanText(choice.summary)) {
+          const summary = doc.createElement('span');
+          summary.className = 'ac-career-ui__story-summary';
+          summary.textContent = cleanText(choice.summary);
+          label.appendChild(summary);
+        }
+        fieldset.appendChild(label);
+      });
+      wrap.appendChild(fieldset);
+      const confirm = doc.createElement('button');
+      confirm.type = 'button';
+      confirm.id = 'port-story-' + idText(story.nextAction && story.nextAction.commissionId || story.nextActionV2 && story.nextActionV2.commissionId || 'ending');
+      confirm.className = 'ac-career-ui__ending-confirm';
+      confirm.textContent = '确认这条路';
+      confirm.addEventListener('click', () => context.startEnding && context.startEnding(selected));
+      wrap.appendChild(confirm);
+      return wrap;
+    }
+    const action = isObject(story && story.nextActionV2) && story.nextActionV2.kind !== 'no-action' ? story.nextActionV2
+      : isObject(story && story.nextAction) ? story.nextAction : null;
+    const actions = Array.isArray(scene.actions) && scene.actions.length ? scene.actions : [scene];
+    actions.forEach((row) => {
+      if (!isObject(row)) return;
+      const label = cleanText(row.actionLabel || row.label || scene.actionLabel);
+      if (!label) return;
+      const button = doc.createElement('button');
+      button.type = 'button';
+      const nextId = idText(story && story.nextAction && story.nextAction.commissionId || story.nextActionV2 && story.nextActionV2.commissionId);
+      button.id = 'port-story-' + (nextId || 'scene-' + cleanText(scene.sceneId).replace(/[^a-z0-9-]/gi, ''));
+      button.className = 'ac-career-ui__ending-confirm';
+      button.textContent = label;
+      button.addEventListener('click', () => {
+        if (nextId) {
+          const continuing = ['issued', 'active', 'ready-to-submit'].indexOf(cleanText(story && story.actionStatus)) >= 0
+            || !!(action && ['commission-resume', 'commission-submit'].indexOf(action.kind) >= 0);
+          return startPortCommission(context, nextId, { continuing, status });
+        }
+        if (action) return runNextAction(context, action, status);
+        if (typeof context.openMailbox === 'function') return context.openMailbox();
+        if (typeof context.openCampaign === 'function') return context.openCampaign();
+      });
+      wrap.appendChild(button);
+    });
+    if (cleanText(scene.deferLabel)) {
+      const defer = doc.createElement('button');
+      defer.type = 'button';
+      defer.className = 'ac-career-ui__action ac-career-ui__action--secondary';
+      defer.textContent = cleanText(scene.deferLabel);
+      defer.addEventListener('click', () => typeof context.openTown === 'function' && context.openTown());
+      wrap.appendChild(defer);
+    }
+    return wrap.childNodes.length ? wrap : null;
   }
 
   function portContentNode(context, state, view, components) {
@@ -1542,6 +1631,19 @@
     });
     const sceneNode = portStorySceneNode(story.scene, context);
     if (sceneNode) content.appendChild(sceneNode);
+    const needsSceneActions = isObject(story.scene) && (
+      (Array.isArray(story.scene.choices) && story.scene.choices.length > 0)
+      || (!isObject(story.nextAction) && !isObject(story.nextActionV2))
+    );
+    const sceneActions = needsSceneActions ? portStorySceneActions(story.scene, context, story, status) : null;
+    if (sceneActions) content.appendChild(sceneActions);
+    if (Array.isArray(story.continuity) && story.continuity.length) {
+      const echo = docOfPort().createElement('p');
+      echo.className = 'ac-career-ui__chapter-paragraphs';
+      echo.setAttribute('data-continuity-id', cleanText(story.continuity[0].id));
+      echo.textContent = cleanText(story.continuity[0].text);
+      content.appendChild(echo);
+    }
     const storyCard = components.StoryCard(portStoryProps(context, view, continuations, status));
     if (isObject(story.actionIntent) && typeof storyCard.setAttribute === 'function') {
       storyCard.setAttribute('data-action-intent', cleanText(story.actionIntent.kind));

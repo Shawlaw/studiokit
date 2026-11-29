@@ -115,7 +115,7 @@
       firstDiscoveredGameId: null,
       acceptedOriginGameId: null,
       activeProfessionId: null,
-      narrativeCursor: { chapterId: 'C0', nodeId: null },
+      narrativeCursor: { chapterId: 'C0', nodeId: null, storySceneId: null, storyReadSceneIds: [] },
       storyEvents: {},
       professionProgress: {},
       updatedAt: at,
@@ -185,6 +185,10 @@
         chapterId: typeof raw.narrativeCursor.chapterId === 'string' && raw.narrativeCursor.chapterId.length <= 32
           ? raw.narrativeCursor.chapterId : 'C0',
         nodeId: validEventId(raw.narrativeCursor.nodeId) ? raw.narrativeCursor.nodeId : null,
+        storySceneId: typeof raw.narrativeCursor.storySceneId === 'string' && raw.narrativeCursor.storySceneId.length <= 64
+          ? raw.narrativeCursor.storySceneId : null,
+        storyReadSceneIds: Array.isArray(raw.narrativeCursor.storyReadSceneIds)
+          ? raw.narrativeCursor.storyReadSceneIds.filter((id) => typeof id === 'string' && id.length <= 64).slice(0, 64) : [],
       };
     }
     if (isObject(raw.storyEvents)) {

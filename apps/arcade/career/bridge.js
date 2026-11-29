@@ -1138,6 +1138,9 @@
       one('story-professions-2.json', 'storyCopy2', function (data) { return data && isObject(data.professions) ? data : null; }),
       one('story-professions-3.json', 'storyCopy3', function (data) { return data && isObject(data.professions) ? data : null; }),
       one('story-professions-4.json', 'storyCopy4', function (data) { return data && isObject(data.professions) ? data : null; }),
+      fetchJson(joinUrl(internal.careerDir, 'art/manifest.json')).then(function (result) {
+        if (result.ok && Array.isArray(result.data)) internal.storyAssetManifest = result.data;
+      }).catch(function () {}),
     ]).then(function () {
       internal.chapterFiles = {
         C0: internal.c00 || null,
@@ -2550,6 +2553,10 @@
       activeRuns: source.activeRuns !== undefined
         ? clone(source.activeRuns)
         : (internal.commissionRun ? [clone(internal.commissionRun)] : []),
+      quests: Array.isArray(source.quests) ? clone(source.quests) : [],
+      claims: Array.isArray(source.claims) ? clone(source.claims) : [],
+      wallet: isObject(source.wallet) ? clone(source.wallet) : null,
+      profile: isObject(source.profile) ? clone(source.profile) : null,
       walletKnown: internal.careerArchived !== true && !!internal.commissionLastCareerId,
       archived: internal.careerArchived === true,
       bridgeDisplayOnly: true,
@@ -2732,11 +2739,15 @@
       var messages = entry && Array.isArray(entry.storyMessages) ? entry.storyMessages : [];
       var message = messages.find(function (row) { return row && row.surface === 'arrival'; }) || messages[0];
       if (!message || !message.label) continue;
+      var game = Array.isArray(careerCatalog().games) ? careerCatalog().games.find(function (row) {
+        return row && Array.isArray(row.professions) && row.professions.indexOf(professionId) >= 0;
+      }) : null;
+      var copy = game && internal.storyCopy ? internal.storyCopy.professions[game.gameId] : null;
       projection.story.messages = [{
         messageId: message.messageId || null,
         professionId: professionId,
         label: String(message.label),
-        text: typeof message.text === 'string' ? message.text : '',
+        text: copy && typeof copy.firstArrival === 'string' && copy.firstArrival ? copy.firstArrival : (typeof message.text === 'string' ? message.text : ''),
         from: typeof message.from === 'string' ? message.from : '',
       }];
       break;
@@ -3477,54 +3488,164 @@
     });
   }
 
-  /** 0.25：加性附上正式 scene 与文案副本；只读取真实事实，阅读游标不写业务状态。 */
+  /** 0.25：加性附上正式 scene 与文案副本；只读事实，只写阅读游标。 */
   function attachStoryScene(projection, facts) {
-    if (!projection || !isObject(projection.story)) return projection;
-    var state = currentStateSnapshot();
-    var accepted = [];
-    var rows = state && isObject(state.professionProgress) ? state.professionProgress : {};
-    Object.keys(rows).forEach(function (id) {
-      var row = isObject(rows[id]) ? rows[id] : null;
-      if (row && ['accepted', 'developed', 'completed'].indexOf(row.state) >= 0) accepted.push(id);
-    });
-    var flags = [];
-    try {
-      var evidence = readGlobal('storyEvidence');
-      var campaign = readGlobal('campaign');
-      var careerId = facts && isObject(facts.context) ? facts.context.careerId : null;
-      var snapshotInput = { careerId: careerId, quests: facts.context.quests || [], claims: facts.context.claims || [], wallet: facts.context.wallet || null, profile: facts.context.profile || null };
-      if (evidence && typeof evidence.storyFlags === 'function') {
-        var derived = evidence.storyFlags(snapshotInput);
-        if (derived && derived.ok === true && Array.isArray(derived.allFlags)) flags = derived.allFlags.slice();
+    if (!projection || !isObject(projection.story)) return Promise.resolve(projection);
+    projection.story.copy = clone(internal.storyCopy || { professions: {}, commissions: {} });
+    return Promise.all([
+      ensureLazyModule('storyScenes'),
+      ensureLazyModule('storyContinuity'),
+      ensureLazyModule('routePlanner'),
+      loadStorySnapshot({ repair: false }),
+    ]).then(async function (values) {
+      var storyModule = values[0];
+      var continuityModule = values[1];
+      var planner = values[2];
+      var snapshot = values[3] || {};
+      var endingModule = null;
+      var storyCopy = internal.storyCopy || { professions: {}, commissions: {} };
+      projection.story.copy = clone(storyCopy);
+      (Array.isArray(projection.commissions) ? projection.commissions : []).forEach(function (row) {
+        var copy = row && storyCopy.commissions[row.commissionId] ? storyCopy.commissions[row.commissionId] : null;
+        if (!copy) return;
+        row.storyTitle = copy.title;
+        row.storyBrief = copy.brief;
+        row.storySuccess = copy.success;
+        row.storyJournal = copy.journal;
+      });
+      (Array.isArray(projection.professions) ? projection.professions : []).forEach(function (row) {
+        var game = Array.isArray(careerCatalog().games) ? careerCatalog().games.find(function (candidate) {
+          return candidate && Array.isArray(candidate.professions) && candidate.professions.indexOf(row.professionId) >= 0;
+        }) : null;
+        var copy = game && storyCopy.professions[game.gameId] ? storyCopy.professions[game.gameId] : null;
+        if (copy) row.storyRoleLabel = copy.roleLabel;
+      });
+      var storyModule = values[0];
+      var planner = values[1];
+      var endingModule = values[2];
+      var snapshot = values[3] || {};
+      if (!storyModule || typeof storyModule.select !== 'function' || !internal.storyCampaignContent) return projection;
+      var state = currentStateSnapshot();
+      var careerId = snapshot.careerId || (facts && isObject(facts.context) ? facts.context.careerId : null);
+      var snapshotInput = {
+        careerId: careerId,
+        quests: Array.isArray(snapshot.quests) ? snapshot.quests : [],
+        claims: Array.isArray(snapshot.claims) ? snapshot.claims : [],
+        wallet: snapshot.wallet || null,
+        profile: snapshot.profile || null,
+      };
+      var flags = [];
+      var evidence = [];
+      var currentChapter = null;
+      try {
+        var storyEvidence = readGlobal('storyEvidence');
+        var campaign = readGlobal('campaign');
+        if (storyEvidence && typeof storyEvidence.storyFlags === 'function') {
+          var derived = storyEvidence.storyFlags(snapshotInput);
+          if (derived && derived.ok === true) {
+            flags = Array.isArray(derived.allFlags) ? derived.allFlags.slice() : [];
+            evidence = Array.isArray(derived.tokens) ? derived.tokens.slice() : [];
+          }
+        }
+        if (campaign && typeof campaign.state === 'function') {
+          var camp = campaign.state(snapshotInput);
+          if (camp && camp.ok === true) {
+            (Array.isArray(camp.flags) ? camp.flags : []).forEach(function (flag) { if (flags.indexOf(flag) < 0) flags.push(flag); });
+            if (typeof camp.currentChapter === 'string' && /^C[1-5]$/.test(camp.currentChapter)) currentChapter = camp.currentChapter;
+          }
+        }
+      } catch (err) { warnOnce('story-scene-facts', err); }
+      var rows = state && isObject(state.professionProgress) ? state.professionProgress : {};
+      var accepted = Object.keys(rows).filter(function (id) {
+        var row = isObject(rows[id]) ? rows[id] : null;
+        return row && ['accepted', 'developed', 'completed'].indexOf(row.state) >= 0;
+      });
+      var chapterPlan = null;
+      if (planner && typeof planner.chapterPlan === 'function' && currentChapter) {
+        try {
+          chapterPlan = planner.chapterPlan({
+            chapterId: currentChapter,
+            flags: flags,
+            evidence: evidence,
+            cleared: facts.context.clearedCommissions || [],
+            available: facts.context.availableIds || [],
+            acceptedProfessionIds: accepted,
+            quests: snapshotInput.quests,
+            claims: snapshotInput.claims,
+            wallet: snapshotInput.wallet,
+            catalog: careerCatalog(),
+          });
+        } catch (err) { chapterPlan = null; }
       }
-      if (campaign && typeof campaign.state === 'function') {
-        var camp = campaign.state(snapshotInput);
-        if (camp && camp.ok === true && Array.isArray(camp.flags)) {
-          camp.flags.forEach(function (flag) { if (flags.indexOf(flag) < 0) flags.push(flag); });
+      var endingRoute = null;
+      if (flags.indexOf('C4.city_power_restored') >= 0) {
+        endingModule = await ensureLazyModule('ending');
+      }
+      if (endingModule && typeof endingModule.endingRoute === 'function' && flags.indexOf('C4.city_power_restored') >= 0) {
+        try {
+          var approach = (projection.story.nextAction && projection.story.nextAction.approach) || null;
+          endingRoute = endingModule.endingRoute(Object.assign({}, snapshotInput, {
+            approach: approach,
+            committedFlags: flags,
+            c4: true,
+          }));
+        } catch (err) { endingRoute = null; }
+      }
+      var cursorRow = state && isObject(state.narrativeCursor) ? state.narrativeCursor : {};
+      var readIds = Array.isArray(cursorRow.storyReadSceneIds) ? cursorRow.storyReadSceneIds.slice() : [];
+      var scene = storyModule.select({
+        content: internal.storyCampaignContent,
+        facts: {
+          'discovery.triggered': !!(state && isObject(state.clues) && Object.keys(state.clues).length),
+          'C0.port_seen': !!(state && state.portSeenAt),
+          'profession.accepted': accepted.length > 0,
+          committedFlags: flags,
+          routes: chapterPlan && chapterPlan.submitConditions && Array.isArray(chapterPlan.submitConditions.routes) ? chapterPlan.submitConditions.routes : [],
+        },
+        cursor: { sceneId: cursorRow.storySceneId || null, readSceneIds: readIds },
+        chapterPlan: chapterPlan,
+        endingRoute: endingRoute,
+      });
+      var cursorSave = Promise.resolve();
+      if (scene && scene.sceneId) {
+        projection.story.scene = scene;
+        if (cursorRow.storySceneId !== scene.sceneId || readIds.indexOf(scene.sceneId) < 0) {
+          var nextState = stateSnapshot();
+          nextState.narrativeCursor = Object.assign({}, cursorRow, {
+            storySceneId: scene.sceneId,
+            storyReadSceneIds: readIds.concat([scene.sceneId]).slice(-64),
+          });
+          cursorSave = saveState(nextState).catch(function () {});
         }
       }
-    } catch (err) { warnOnce('story-scene-facts', err); }
-    projection.story.copy = clone(internal.storyCopy || { professions: {}, commissions: {} });
-    var storyModule = readGlobal('storyScenes');
-    if (!storyModule || typeof storyModule.select !== 'function' || !internal.storyCampaignContent) return projection;
-    var cursorRow = state && isObject(state.narrativeCursor) ? state.narrativeCursor : {};
-    var scene = storyModule.select({
-      content: internal.storyCampaignContent,
-      facts: {
-        'discovery.triggered': !!(state && isObject(state.clues) && Object.keys(state.clues).length),
-        'C0.port_seen': !!(state && state.portSeenAt),
-        'profession.accepted': accepted.length > 0,
-        committedFlags: flags,
-      },
-      cursor: {
-        sceneId: cursorRow.storySceneId || null,
-        readSceneIds: Array.isArray(cursorRow.storyReadSceneIds) ? cursorRow.storyReadSceneIds : [],
-      },
-      chapterPlan: readGlobal('routePlanner') || null,
-      endingRoute: readGlobal('ending') || null,
+      if (continuityModule && internal.storyContinuityContent) {
+        var acceptedGames = accepted.map(function (professionId) {
+          var game = Array.isArray(careerCatalog().games) ? careerCatalog().games.find(function (candidate) {
+            return candidate && Array.isArray(candidate.professions) && candidate.professions.indexOf(professionId) >= 0;
+          }) : null;
+          return game && game.gameId ? game.gameId : null;
+        }).filter(Boolean);
+        var committed = Object.create(null);
+        (facts.context.clearedCommissions || []).forEach(function (commissionId) { committed[commissionId] = true; });
+        rows = state && isObject(state.professionProgress) ? state.professionProgress : {};
+        Object.keys(rows).forEach(function (professionId) {
+          var game = Array.isArray(careerCatalog().games) ? careerCatalog().games.find(function (candidate) {
+            return candidate && Array.isArray(candidate.professions) && candidate.professions.indexOf(professionId) >= 0;
+          }) : null;
+          var row = isObject(rows[professionId]) ? rows[professionId] : null;
+          if (game && row && row.firstArrivalAt) committed[game.gameId + '.firstArrival'] = true;
+        });
+        var crossovers = internal.storyContinuityContent.crossovers.map(function (row) {
+          return continuityModule.resolveCrossover(internal.storyContinuityContent, row.id, { acceptedGameIds: acceptedGames, facts: committed });
+        }).filter(Boolean);
+        projection.story.continuity = crossovers;
+        if (crossovers.length && Array.isArray(projection.story.crossovers)) projection.story.crossovers = [];
+      }
+      return cursorSave.then(function () { return projection; });
+    }).catch(function (err) {
+      warnOnce('story-scene', err);
+      return projection;
     });
-    if (scene && scene.sceneId) projection.story.scene = scene;
-    return projection;
   }
 
   /** 只读投影；模块不可用时返回 null，不编造投影、不创建身份。 */
@@ -3563,9 +3684,10 @@
               nextAction: nextActionModule,
               intent: intentModule,
               resolver: resolverModule,
-            }).then(function (attached) {
-              attachStoryScene(attached, facts);
-              return attachWorldNarrative(attached, surface, facts);
+            }).then(function (withAction) {
+              return attachStoryScene(withAction, facts).then(function (withStory) {
+                return attachWorldNarrative(withStory, surface, facts);
+              });
             });
           });
         });
@@ -4809,6 +4931,7 @@
       onReturnTo: returnFromInvitation,
       storyContinuity: readGlobal('storyContinuity') || null,
       storyCopy: internal.storyCopy || null,
+      storyAssets: internal.storyAssetManifest || null,
       errorCodes: readGlobal('errorCodes') || null,
       loaderGate: readGlobal('loaderGate') || null,
       migration: readGlobal('migration') || null,
