@@ -19,12 +19,13 @@
 
 | 命令 | 级别 | 结果 | 耗时 |
 |---|---|---:|---:|
-| `node tools/career_next_action_test.mjs` | L1 | 22/22 | <1s |
+| `node tools/career_next_action_test.mjs` | L1 | 23/23 | <1s |
 | `node tools/career_chapter_plan_test.mjs` | L1 | 1349/1349 | 0.870s（worker） |
 | `node tools/career_route_planner_test.mjs` | L1 | 214/214 | 2.451s（worker） |
 | `node tools/career_ending_route_test.mjs` | L1 | 13/13 | <1s |
 | `node tools/career_ending_reducer_test.mjs` | L1 | 35/35 | <1s |
 | `node tools/career_origin_view_test.mjs` | L1 | 73/73 | <1s |
+| `node tools/career_origin_letter_test.mjs` | L1 | 5/5 | <1s（复审修复后） |
 | `node tools/career_profession_view_test.mjs` | L1 | 614/614 | <1s |
 | `node tools/career_action_intent_test.mjs` | L1 | 19/19 | <1s |
 | `node tools/career_action_resolver_test.mjs` | L1 | 40/40 + 240/240 | <1s |
@@ -41,7 +42,7 @@
 
 ## 3.1 独立复审与修复
 
-首轮 Reviewer：`REQUEST_CHANGES`，0 Blocker / 2 Major。M1：`bridge.originLetter()/originIntro()` 仍可能取首次发现源，与 profession-view/world-state 的“首次接受来源”口径不一致；已加 `publicOriginGame()`，身份建立后只公开可映射到已接受职业的 `acceptedOriginGameId`，未建身份时保留首封来信。M2：`endingRoute()` 产出 `ending-submit` 时 union 无对应 kind，主行动退化为 `no-action`；已在 `next-action.js` 将 `ending-submit` 映射为 `ending-resume` 并保留 run/ticket 与“提交星塔结果”文案，真实提交仍走既有 ending 生命周期。新增 `ENDING-03b` 23/23；修复后 full 658/658、crossover 239/239、tower 81/81、cross-arrival 10/10 全绿。
+首轮 Reviewer：`REQUEST_CHANGES`，0 Blocker / 2 Major。M1：`bridge.originLetter()/originIntro()` 仍可能取首次发现源，与 profession-view/world-state 的“首次接受来源”口径不一致；已加 `publicOriginGame()`，身份建立后只公开可映射到已接受职业的 `acceptedOriginGameId`，未建身份时保留首封来信。M2：`endingRoute()` 产出 `ending-submit` 时 union 无对应 kind，主行动退化为 `no-action`；已在 `next-action.js` 将 `ending-submit` 映射为 `ending-resume` 并保留 run/ticket 与“提交星塔结果”文案，真实提交仍走既有 ending 生命周期。新增 `ENDING-03b` 23/23；修复后 full 658/658、crossover 239/239、tower 81/81、cross-arrival 10/10 全绿。增量复审发现 `career_origin_letter_test` 的 VM fixture 注入点随源码变更失效（非产品行为回归）：已更新注入片段，保持原断言强度，5/5 通过；集成表计数同步为 23/23。
 
 ## 4. 未运行 / 未验证
 

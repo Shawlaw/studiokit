@@ -172,8 +172,8 @@ async function main() {
       'var chapter = internal.chapterContent;',
       'var chapter = globalThis.__TEST_CHAPTER_CONTENT || internal.chapterContent;'
     ).replace(
-      'var state = currentStateSnapshot();\n        if (!isObject(state)) return null;\n        var sourceGame = typeof state.firstSourceGame',
-      'var state = globalThis.__TEST_STATE || currentStateSnapshot();\n        if (!isObject(state)) return null;\n        var sourceGame = typeof state.firstSourceGame'
+      'var state = currentStateSnapshot();\n        if (!isObject(state)) return null;\n        var sourceGame = publicOriginGame(state);',
+      'var state = globalThis.__TEST_STATE || currentStateSnapshot();\n        if (!isObject(state)) return null;\n        var sourceGame = publicOriginGame(state);'
     );
     const sandbox = {
       console, setTimeout, clearTimeout, Promise, Math, JSON, Date, URL, URLSearchParams, WeakMap,
