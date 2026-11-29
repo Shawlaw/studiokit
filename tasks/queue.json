@@ -3,6 +3,21 @@
   "project": "StudioKit",
   "tasks": [
     {
+      "id": "T163",
+      "title": "Arcade 0.25.0 正式叙事与美术运行时接入",
+      "kind": "agent",
+      "status": "GATE_PASSED",
+      "dependsOn": ["T162"],
+      "ownerAuthorizationRequired": false,
+      "acceptance": [
+        "D00 16 origins/96 commissions/28 SVGs 映射通过，真实目标奖励前置不变",
+        "C0–C5/三终局/尾声、16 引入、96 文案、E01–E16 与 15 状态接入",
+        "UI/资产 scoped、移动端可展开、离线一致，无未接受职业泄漏",
+        "独立 Reviewer APPROVE，未 push/发布"
+      ],
+      "evidence": "候选 1415a56；validate_site PASS、scenes 30/30、continuity 8/8、copy 288+193、style 15/15、profession-state 439/439、PWA 18/18、full flow 660/660、crossover 240/240、cross-profession arrival 10/10。Reviewer 四轮后 APPROVE。release/full profile/真机 NOT_RUN。见 docs/arcade-life/INTEGRATION-0.25.0.md。"
+    },
+    {
       "id": "T162",
       "title": "Arcade 0.24.6 恢复、加载与错误反馈稳定性",
       "kind": "agent",

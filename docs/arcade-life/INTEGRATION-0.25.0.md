@@ -49,6 +49,8 @@
 
 第三轮 Reviewer 指出 4 个 Major：短视口展开按钮被裁切、repeat 误作离开 CTA、阅读保存与业务动作并发、15 条状态仅映射 2 条。已修复：展开按钮改为完整 44px 热区并压缩短视口留白；repeat 仅作重复工作叙事；所有业务 CTA 串行等待 `markStoryRead` 并同步内存状态；15 条状态均建立生产条件映射与 `recoveryStates` 投影。flow 新增展开热区、正文可达与游标落盘断言；最终 full 660/660、crossover 240/240、跨职业到港 10/10、PWA 18/18、profession-state 439/439。
 
+最终 Reviewer 增量确认 `职业搁置` 只认 paused、`前置尚未达标` 只认 locked、`空工作` 排除重叠状态，并加入显式 `recoveryPriority` 与 CONT-08。`1415a56` APPROVE。
+
 ## 4. 未运行 / 未验证
 
 - L3 release / full profile：NOT_RUN（本版本未获发布授权）。
