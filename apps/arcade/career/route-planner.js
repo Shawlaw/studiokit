@@ -3637,6 +3637,7 @@
       chapterOrder: [],
       finaleEntryFlags: [],
       endings: [],
+      raw: null,
     };
   }
 
@@ -3701,6 +3702,7 @@
     });
     out.finaleEntryFlags = uniqueSorted(finaleEntry);
     out.provided = out.chapterOrder.length > 0;
+    out.raw = clone(raw);
     return out;
   }
 
@@ -4367,7 +4369,1114 @@
   }
 
   /* ------------------------------------------------------------------ *
-   * 公开 API（每个实例独立 state；create() 返回隔离实例）
+   * 0.24.5 chapterPlan：当前章只读缺口 / 真实贡献 / 代办协作 / 可提交证明
+   *
+   * 本段只做纯逻辑；输入里的 flags / evidence / cleared / available /
+   * quests / claims / wallet 都来自调用方的真实投影，输出只引用已配置的
+   * 真实内容 ID。章目标按 campaign 的路线奖励旗标（或冻结的章节旗标）定位，
+   * C2–C4 的达成仍只由注入的 story-evidence 从真实证据组合推导；绝不因为
+   * 规划器“排了一步”就写入或宣称已拿到旗标。BFS 只展开单职业已接受委托与
+   * 世界通用工作（以及真实明码代办），每条边都携带真实 reward / cost，
+   * 因此可证明当前章在无假旗标、无循环、无未接受职业、资金可达的条件下求解。
+   * ------------------------------------------------------------------ */
+
+  var CHAPTER_PLAN_MAX_STATES = 4096;
+  var CHAPTER_FALLBACK_FLAGS = Object.freeze({
+    C0: 'C0.port_seen',
+    C1: 'C1.signal_fragment',
+    C2: 'C2.research_complete',
+    C3: 'C3.truth_found',
+    C4: 'C4.city_power_restored',
+    C5: 'C5.star_tower_resolved',
+  });
+  var CHAPTER_C1_SOURCES = Object.freeze(['C1.work_done', 'C1.flight_done', 'C1.storm_done', 'C1.foreman', 'C1.signal', 'C1.records']);
+
+  function chapterPlanFailure(reason, extra) {
+    var out = {
+      ok: false,
+      reason: reason,
+      readOnly: true,
+      chapterId: null,
+      title: '',
+      complete: false,
+      acceptedProfessionIds: [],
+      discoveredProfessionIds: [],
+      gaps: [{ kind: reason, id: reason, reason: reason, recoverable: false }],
+      contributions: [],
+      assistance: [],
+      collaborations: [],
+      submitConditions: {
+        ready: false,
+        requiredFlags: [],
+        requiredEvidence: [],
+        requiredCommissions: [],
+        routes: [],
+        blockers: [{ kind: reason, reason: reason }],
+      },
+      recommendedAction: { kind: 'no_action', requiredIds: [], reason: reason, requiresSpecificProfession: false },
+      proof: {
+        reachable: false,
+        steps: [],
+        visitedStates: 0,
+        cycles: 0,
+        noCycles: true,
+        usesOnlyAcceptedProfessions: true,
+        usesOnlyDeclaredTokens: true,
+        noFakeFlags: true,
+        fundsReachable: false,
+        currentAvailabilityRespected: true,
+        projectedUnlocks: [],
+        minCredits: 0,
+      },
+      economy: { initialCredits: 0, plannedCredits: 0, spentCredits: 0, finalCredits: 0, minCredits: 0, shortfall: 0, spentItems: {}, plannedItems: {} },
+      contentVersion: state.contentVersion,
+    };
+    if (isObject(extra)) {
+      Object.keys(extra).forEach(function (key) {
+        if (key !== 'ok' && key !== 'reason') out[key] = extra[key];
+      });
+    }
+    return out;
+  }
+
+  function chapterTokenList(value) {
+    var out = [];
+    if (value === undefined || value === null) return out;
+    if (Array.isArray(value) || typeof value === 'string' || (typeof Set !== 'undefined' && value instanceof Set)) {
+      tokenArray(value).forEach(function (token) {
+        if (out.indexOf(token) < 0) out.push(token);
+      });
+      return out;
+    }
+    if (isObject(value)) {
+      Object.keys(value).forEach(function (key) {
+        if (value[key] && out.indexOf(key) < 0) out.push(key);
+      });
+    }
+    return out;
+  }
+
+  function chapterRawCampaign(options) {
+    var catalog = isObject(options.catalog) ? options.catalog : {};
+    if (isObject(catalog.campaign)) return catalog.campaign;
+    if (isObject(catalog) && isObject(catalog.content) && isObject(catalog.content.campaign)) return catalog.content.campaign;
+    var info = campaignInfo();
+    return isObject(info.raw) ? info.raw : null;
+  }
+
+  function chapterFind(rawCampaign, chapterId) {
+    if (!isObject(rawCampaign) || !Array.isArray(rawCampaign.chapters)) return null;
+    for (var i = 0; i < rawCampaign.chapters.length; i += 1) {
+      var chapter = rawCampaign.chapters[i];
+      if (isObject(chapter) && chapter.chapterId === chapterId) return chapter;
+    }
+    return null;
+  }
+
+  function chapterTargetFlags(chapter, chapterId) {
+    var targets = [];
+    if (isObject(chapter) && Array.isArray(chapter.routes)) {
+      chapter.routes.forEach(function (route) {
+        if (!isObject(route)) return;
+        tokenArray(route.rewardFlags).forEach(function (flag) {
+          if (FLAG_RE.test(flag) && targets.indexOf(flag) < 0) targets.push(flag);
+        });
+      });
+    }
+    if (!targets.length && CHAPTER_FALLBACK_FLAGS[chapterId]) targets.push(CHAPTER_FALLBACK_FLAGS[chapterId]);
+    targets.sort(compareText);
+    return targets;
+  }
+
+  function chapterAllowedEvidence() {
+    var out = makeMap();
+    Object.keys(state.tokenIndex).forEach(function (token) { mark(out, token); });
+    state.alternatives.forEach(function (offer) {
+      offer.evidence.forEach(function (token) { mark(out, token); });
+    });
+    return out;
+  }
+
+  function chapterProducersOf(token, allowedCommissionIds) {
+    var producers = [];
+    state.commissions.forEach(function (commission) {
+      if (!marked(allowedCommissionIds, commission.commissionId)) return;
+      if (commission.reward.evidence.indexOf(token) >= 0) producers.push(commission.commissionId);
+    });
+    state.alternatives.forEach(function (offer) {
+      if (offer.evidence.indexOf(token) >= 0) producers.push(offer.offerId);
+    });
+    return uniqueSorted(producers);
+  }
+
+  function chapterCopiedFlags(value) {
+    var out = makeMap();
+    chapterTokenList(value).forEach(function (flag) {
+      if (FLAG_RE.test(flag)) mark(out, flag);
+    });
+    return out;
+  }
+
+  var CHAPTER_FLAG_INPUT_RE = /^C[0-5]\.[a-z0-9][a-z0-9._-]{0,60}$/;
+
+  function chapterFlagsOf(options) {
+    var out = makeMap();
+    function add(value) {
+      chapterTokenList(value).forEach(function (flag) {
+        if (CHAPTER_FLAG_INPUT_RE.test(flag)) mark(out, flag);
+      });
+    }
+    add(options.flags);
+    questRowsOf(options.quests).forEach(function (row) {
+      if (!isObject(row)) return;
+      add(row.flags);
+      if (typeof row.nodeId === 'string' && row.nodeId.indexOf('story:') === 0) add([row.nodeId.slice('story:'.length)]);
+    });
+    claimRowsOf(options.claims).forEach(function (row) {
+      if (!isObject(row)) return;
+      var receipt = isObject(row.receipt) ? row.receipt : row;
+      add(receipt.flags);
+      add(row.flags);
+    });
+    return out;
+  }
+
+  function chapterClearedOf(options) {
+    var out = makeMap();
+    var direct = chapterTokenList(options.cleared).concat(chapterTokenList(options.clearedCommissions));
+    direct.forEach(function (id) {
+      if (state.commissionSet[id] === true) mark(out, id);
+    });
+    var fromRows = collectCleared(questRowsOf(options.quests), claimRowsOf(options.claims));
+    Object.keys(fromRows).forEach(function (id) { mark(out, id); });
+    return out;
+  }
+
+  function chapterRunsOf(options) {
+    var out = makeMap();
+    var raw = options.runs !== undefined ? options.runs : options.activeRuns;
+    if (Array.isArray(raw)) {
+      raw.forEach(function (run) {
+        if (!isObject(run) || typeof run.commissionId !== 'string') return;
+        out[run.commissionId] = { runId: typeof run.runId === 'string' ? run.runId : null, status: typeof run.status === 'string' ? run.status : 'issued' };
+      });
+      return out;
+    }
+    if (isObject(raw)) {
+      Object.keys(raw).forEach(function (key) {
+        var run = raw[key];
+        if (!isObject(run)) return;
+        var id = typeof run.commissionId === 'string' ? run.commissionId : key;
+        out[id] = { runId: typeof run.runId === 'string' ? run.runId : null, status: typeof run.status === 'string' ? run.status : 'issued' };
+      });
+    }
+    return out;
+  }
+
+  function chapterAvailableOf(options) {
+    var raw = options.available !== undefined ? options.available : options.availableIds;
+    var out = makeMap();
+    if (raw === undefined || raw === null) return { set: out, provided: false };
+    chapterTokenList(raw).forEach(function (id) {
+      if (state.commissionSet[id] === true) mark(out, id);
+    });
+    return { set: out, provided: true };
+  }
+
+  function chapterAcceptedOf(options, discovered) {
+    var raw = options.acceptedProfessionIds !== undefined
+      ? options.acceptedProfessionIds
+      : (options.acceptedProfessions !== undefined ? options.acceptedProfessions : options.acceptedProfessionIds);
+    var out = [];
+    chapterTokenList(raw).forEach(function (id) {
+      if (!has(state.professionSet, id)) return;
+      if (discovered && !marked(discovered, id)) return;
+      if (out.indexOf(id) < 0) out.push(id);
+    });
+    out.sort(compareText);
+    return out;
+  }
+
+  function chapterAllowedCommissions(accepted) {
+    var out = makeMap();
+    accepted.forEach(function (professionId) {
+      (state.byProfession[professionId] || []).forEach(function (commission) {
+        mark(out, commission.commissionId);
+      });
+    });
+    state.worldWorkIds.forEach(function (id) { mark(out, id); });
+    return out;
+  }
+
+  function chapterCommittedOffers(quests) {
+    var out = makeMap();
+    quests.forEach(function (row) {
+      if (!isObject(row) || row.kind !== 'alternative' || row.status !== 'cleared') return;
+      if (typeof row.nodeId === 'string') mark(out, row.nodeId);
+    });
+    return out;
+  }
+
+  function chapterSyntheticClaims(cleared) {
+    var out = [];
+    Object.keys(cleared).forEach(function (id) {
+      var commission = state.commissionIndex[id];
+      if (commission) out.push(syntheticReceipt(commission));
+    });
+    return out;
+  }
+
+  function chapterBaseSnapshot(options, cleared, flags) {
+    var wallet = walletView(options.wallet);
+    return {
+      cleared: clone(cleared) || {},
+      flags: clone(flags) || {},
+      evidence: {},
+      credits: wallet.credits,
+      items: clone(wallet.items) || {},
+      offers: {},
+      rented: false,
+      steps: [],
+      storyMissing: {},
+      evidenceUsed: false,
+    };
+  }
+
+  function chapterCloneSnapshot(snapshot) {
+    return {
+      cleared: clone(snapshot.cleared) || {},
+      flags: clone(snapshot.flags) || {},
+      evidence: clone(snapshot.evidence) || {},
+      credits: snapshot.credits,
+      items: clone(snapshot.items) || {},
+      offers: clone(snapshot.offers) || {},
+      rented: snapshot.rented === true,
+      steps: snapshot.steps.slice(),
+      storyMissing: clone(snapshot.storyMissing) || {},
+      evidenceUsed: snapshot.evidenceUsed === true,
+    };
+  }
+
+  function chapterRefresh(snapshot, ctx) {
+    var evidence = activeEvidenceModule();
+    var seedFlags = mapValues(snapshot.flags);
+    var directEvidence = ctx.directEvidence.slice();
+    Object.keys(snapshot.evidence).forEach(function (token) { directEvidence.push(token); });
+    directEvidence.forEach(function (token) { mark(snapshot.evidence, token); });
+    var story = null;
+    if (evidence) {
+      try {
+        if (isFunction(evidence.isConfigured) && evidence.isConfigured() !== true) {
+          story = null;
+        } else {
+          story = evidence.storyFlags({
+            quests: ctx.quests,
+            claims: ctx.claims.concat(chapterSyntheticClaims(snapshot.cleared)),
+            wallet: { credits: snapshot.credits, items: snapshot.items },
+            flags: seedFlags,
+            evidence: uniqueSorted(directEvidence),
+          });
+        }
+      } catch (err) {
+        story = null;
+      }
+    }
+    snapshot.storyMissing = {};
+    snapshot.evidenceUsed = false;
+    if (isObject(story) && story.ok === true) {
+      snapshot.evidenceUsed = true;
+      tokenArray(story.allFlags).forEach(function (flag) {
+        if (FLAG_RE.test(flag)) mark(snapshot.flags, flag);
+      });
+      tokenArray(story.tokens).forEach(function (token) {
+        if (marked(ctx.allowedEvidence, token)) mark(snapshot.evidence, token);
+      });
+      if (isObject(story.missing)) {
+        Object.keys(story.missing).forEach(function (flag) {
+          if (FLAG_RE.test(flag)) snapshot.storyMissing[flag] = story.missing[flag];
+        });
+      }
+    }
+    var c1Met = false;
+    for (var i = 0; i < CHAPTER_C1_SOURCES.length; i += 1) {
+      if (marked(snapshot.flags, CHAPTER_C1_SOURCES[i])) {
+        c1Met = true;
+        break;
+      }
+    }
+    if (c1Met) mark(snapshot.flags, 'C1.signal_fragment');
+    return snapshot;
+  }
+
+  function chapterStateKey(snapshot) {
+    return JSON.stringify({
+      c: mapValues(snapshot.cleared),
+      f: mapValues(snapshot.flags),
+      e: mapValues(snapshot.evidence),
+      o: mapValues(snapshot.offers),
+      r: snapshot.rented === true,
+      cr: snapshot.credits,
+      it: snapshot.items,
+    });
+  }
+
+  function chapterRequirementMet(requirement, snapshot) {
+    if (!isObject(requirement)) return false;
+    var ok = true;
+    Object.keys(requirement).forEach(function (key) {
+      if (!ok) return;
+      var value = requirement[key];
+      if (key === 'allFlags' || key === 'anyFlags' || key === 'anyChaosFlags') {
+        var flags = chapterTokenList(value);
+        if (key === 'anyFlags' || key === 'anyChaosFlags') ok = flags.length > 0 && flags.some(function (flag) { return marked(snapshot.flags, flag); });
+        else ok = flags.every(function (flag) { return marked(snapshot.flags, flag); });
+      } else if (key === 'anyCommissions') {
+        var ids = chapterTokenList(value);
+        ok = ids.length > 0 && ids.some(function (id) { return marked(snapshot.cleared, id); });
+      } else if (key === 'evidenceAll' || key === 'evidenceAny') {
+        var tokens = chapterTokenList(value);
+        if (key === 'evidenceAll') ok = tokens.every(function (token) { return marked(snapshot.evidence, token); });
+        else ok = tokens.length > 0 && tokens.some(function (token) { return marked(snapshot.evidence, token); });
+      } else if (key === 'all' || key === 'any') {
+        if (!Array.isArray(value) || !value.length) ok = false;
+        else if (key === 'all') ok = value.every(function (child) { return chapterRequirementMet(child, snapshot); });
+        else ok = value.some(function (child) { return chapterRequirementMet(child, snapshot); });
+      } else {
+        ok = false;
+      }
+    });
+    return ok;
+  }
+
+  function chapterRequirementMissing(requirement, snapshot, ctx) {
+    var out = [];
+    if (!isObject(requirement)) return [{ kind: 'requirement', reason: 'requirement-invalid' }];
+    Object.keys(requirement).forEach(function (key) {
+      var value = requirement[key];
+      if (key === 'allFlags' || key === 'anyFlags' || key === 'anyChaosFlags') {
+        var flags = chapterTokenList(value).filter(function (flag) { return FLAG_RE.test(flag); });
+        var missingFlags = flags.filter(function (flag) { return !marked(snapshot.flags, flag); });
+        if (key === 'anyFlags' && missingFlags.length === flags.length) {
+          missingFlags.forEach(function (flag) { out.push({ kind: 'flag', flag: flag }); });
+        } else if (key !== 'anyFlags') {
+          missingFlags.forEach(function (flag) { out.push({ kind: 'flag', flag: flag }); });
+        }
+      } else if (key === 'anyCommissions') {
+        var ids = chapterTokenList(value).filter(function (id) {
+          return state.commissionSet[id] === true && marked(ctx.allowedCommissions, id) && !marked(snapshot.cleared, id);
+        });
+        if (!ids.length) out.push({ kind: 'profession', reason: 'no-legal-commission' });
+        else if (!ids.some(function (id) { return marked(snapshot.cleared, id); })) {
+          out.push({ kind: 'commission', candidates: ids });
+        }
+      } else if (key === 'evidenceAll' || key === 'evidenceAny') {
+        var tokens = chapterTokenList(value).filter(function (token) { return marked(ctx.allowedEvidence, token); });
+        var missingTokens = tokens.filter(function (token) { return !marked(snapshot.evidence, token); });
+        if (!missingTokens.length) return;
+        if (key === 'evidenceAny' && missingTokens.length === tokens.length) {
+          missingTokens.forEach(function (token) {
+            out.push({ kind: 'evidence', token: token, candidates: chapterProducersOf(token, ctx.allowedCommissions) });
+          });
+        } else if (key !== 'evidenceAny') {
+          missingTokens.forEach(function (token) {
+            out.push({ kind: 'evidence', token: token, candidates: chapterProducersOf(token, ctx.allowedCommissions) });
+          });
+        }
+      } else if (key === 'all' || key === 'any') {
+        if (!Array.isArray(value)) {
+          out.push({ kind: 'requirement', reason: 'requirement-invalid' });
+          return;
+        }
+        var branches = value.map(function (child) { return chapterRequirementMissing(child, snapshot, ctx); });
+        if (key === 'all') branches.forEach(function (list) { list.forEach(function (item) { out.push(item); }); });
+        else {
+          var shortest = null;
+          branches.forEach(function (list) {
+            if (!shortest || list.length < shortest.length) shortest = list;
+          });
+          (shortest || []).forEach(function (item) { out.push(item); });
+        }
+      } else {
+        out.push({ kind: 'requirement', reason: 'requirement-unknown' });
+      }
+    });
+    return out;
+  }
+
+  function chapterGapFromMissing(item, ctx) {
+    if (!isObject(item)) return null;
+    if (item.kind === 'flag' && typeof item.flag === 'string') {
+      return { kind: 'flag', id: 'flag:' + item.flag, flag: item.flag, reason: '真实前置尚未到手', candidates: [], recoverable: false };
+    }
+    if (item.kind === 'commission' && Array.isArray(item.candidates)) {
+      return {
+        kind: 'commission',
+        id: 'commission-gap:' + item.candidates.join('|'),
+        commissionIds: item.candidates.slice(),
+        reason: '还需要这些真实工单中的一张',
+        recoverable: item.candidates.length > 0,
+      };
+    }
+    if (item.kind === 'evidence' && typeof item.token === 'string') {
+      return {
+        kind: 'evidence',
+        id: 'evidence:' + item.token,
+        token: item.token,
+        candidates: (item.candidates || []).slice(),
+        reason: '还缺一份可用的真实记录',
+        recoverable: (item.candidates || []).length > 0,
+      };
+    }
+    if (item.kind === 'profession') {
+      return { kind: 'profession', id: 'profession:not-accepted', reason: '这条路线需要尚未接受的职业；只走当前职业或真实世界协作', recoverable: false };
+    }
+    if (item.kind === 'class' && typeof item.class === 'string') {
+      var candidates = [];
+      state.commissions.forEach(function (commission) {
+        if (!marked(ctx.allowedCommissions, commission.commissionId)) return;
+        commission.reward.evidence.forEach(function (token) {
+          if (token.slice(0, token.indexOf('-')) === item.class && candidates.indexOf(commission.commissionId) < 0) candidates.push(commission.commissionId);
+        });
+      });
+      state.alternatives.forEach(function (offer) {
+        offer.evidence.forEach(function (token) {
+          if (token.slice(0, token.indexOf('-')) === item.class && candidates.indexOf(offer.offerId) < 0) candidates.push(offer.offerId);
+        });
+      });
+      return {
+        kind: 'evidence',
+        id: 'class:' + item.class,
+        className: item.class,
+        have: nonNegInt(item.have, 0),
+        need: Math.max(1, toPositiveInt(item.need, 1)),
+        distinctGames: item.distinctGames === true,
+        candidates: candidates.slice(),
+        reason: '还缺可拼合的真实记录',
+        recoverable: candidates.length > 0,
+      };
+    }
+    if (item.kind === 'token' && typeof item.token === 'string') {
+      var tokenProducers = chapterProducersOf(item.token, ctx.allowedCommissions);
+      return {
+        kind: 'evidence',
+        id: 'evidence:' + item.token,
+        token: item.token,
+        candidates: tokenProducers,
+        reason: '还缺这一份真实记录',
+        recoverable: tokenProducers.length > 0,
+      };
+    }
+    if (item.kind === 'game' && typeof item.game === 'string') {
+      return { kind: 'evidence', id: 'game:' + item.game, gameId: item.game, reason: '还缺一处真实现场的记录', recoverable: false };
+    }
+    return { kind: 'known-later', id: 'known-later', reason: '下一封信到了才知道', recoverable: false };
+  }
+
+  function chapterCostOf(cost) {
+    return { credits: nonNegInt(cost && cost.credits, 0), items: clone(isObject(cost && cost.items) ? cost.items : {}) || {} };
+  }
+
+  function chapterAffordable(snapshot, cost) {
+    if (snapshot.credits < nonNegInt(cost && cost.credits, 0)) return false;
+    var items = isObject(cost && cost.items) ? cost.items : {};
+    return Object.keys(items).every(function (itemId) {
+      return (snapshot.items[itemId] || 0) >= nonNegInt(items[itemId], 0);
+    });
+  }
+
+  function chapterActionAffordability(snapshot, cost) {
+    var missing = [];
+    var needCredits = nonNegInt(cost && cost.credits, 0);
+    if (snapshot.credits < needCredits) missing.push({ kind: 'credits', need: needCredits - snapshot.credits, have: snapshot.credits });
+    var items = isObject(cost && cost.items) ? cost.items : {};
+    Object.keys(items).forEach(function (itemId) {
+      var need = nonNegInt(items[itemId], 0);
+      var have = snapshot.items[itemId] || 0;
+      if (have < need) missing.push({ kind: 'materials', itemId: itemId, need: need - have, have: have });
+    });
+    return { affordable: missing.length === 0, missing: missing };
+  }
+
+  function chapterCommissionAction(commission, ctx, snapshot) {
+    var unlocked = evaluateUnlock(commission, snapshot.cleared, snapshot.flags);
+    if (!unlocked.ok) return null;
+    if (!gateAvailable(commission, snapshot.flags)) return null;
+    var isWorld = marked(ctx.worldWorkSet, commission.commissionId);
+    var combat = has(state.combatGames, commission.gameId);
+    var needsRental = combat && snapshot.rented !== true && !ownsAnyShip(ctx.wallet.equipment);
+    if (combat && needsRental && !state.rentalShip) return null;
+    var run = ctx.runs[commission.commissionId] || null;
+    var kind = 'commission-start';
+    if (run && (run.status === 'issued' || run.status === 'active')) kind = 'commission-resume';
+    else if (run && (run.status === 'settled' || run.status === 'completed')) kind = 'commission-submit';
+    return {
+      kind: kind,
+      mechanism: 'profession-commission',
+      category: isWorld ? 'world' : 'profession',
+      commissionId: commission.commissionId,
+      runId: run ? run.runId : null,
+      title: isWorld ? (state.worldWorkIndex[commission.commissionId] || {}).title || commission.title : commission.title,
+      professionId: isWorld ? null : commission.professionId,
+      gameId: commission.gameId,
+      tier: commission.tier,
+      cost: { credits: 0, items: {} },
+      grants: {
+        credits: commission.reward.credits,
+        items: clone(commission.reward.items) || {},
+        evidence: commission.reward.evidence.slice(),
+        flags: commission.reward.flags.slice(),
+      },
+      needsRental: needsRental,
+      available: marked(ctx.available.set, commission.commissionId),
+      actionable: ctx.available.provided !== true || marked(ctx.available.set, commission.commissionId),
+      requiredIds: ['chapterId', commission.commissionId],
+      requiresSpecificProfession: false,
+    };
+  }
+
+  function chapterPlanActions(snapshot, ctx) {
+    var out = [];
+    ctx.actionList.forEach(function (commission) {
+      if (marked(snapshot.cleared, commission.commissionId)) return;
+      var action = chapterCommissionAction(commission, ctx, snapshot);
+      if (action) out.push(action);
+    });
+    state.alternatives.forEach(function (offer) {
+      if (marked(snapshot.offers, offer.offerId)) return;
+      var cost = chapterCostOf(offer.cost);
+      var affordability = chapterActionAffordability(snapshot, cost);
+      out.push({
+        kind: 'assistance',
+        mechanism: 'errand',
+        category: 'assistance',
+        offerId: offer.offerId,
+        title: offer.title,
+        cost: cost,
+        grants: { credits: 0, items: {}, evidence: offer.evidence.slice(), flags: offer.flags.slice() },
+        needsRental: false,
+        available: true,
+        actionable: affordability.affordable,
+        requiredIds: ['chapterId', offer.offerId],
+        requiresSpecificProfession: false,
+      });
+    });
+    return out;
+  }
+
+  function chapterActionRank(action, ctx, snapshot) {
+    var targetFlags = ctx.targetFlags.concat(['C1.signal_fragment']);
+    var direct = action.grants.flags.some(function (flag) { return targetFlags.indexOf(flag) >= 0; });
+    var missingClasses = [];
+    var missingTokens = [];
+    Object.keys(snapshot.storyMissing).forEach(function (flag) {
+      (snapshot.storyMissing[flag] || []).forEach(function (entry) {
+        if (!isObject(entry)) return;
+        if (entry.kind === 'class' && typeof entry.class === 'string') missingClasses.push(entry.class);
+        if (entry.kind === 'token' && typeof entry.token === 'string') missingTokens.push(entry.token);
+      });
+    });
+    action.grants.evidence.forEach(function (token) {
+      if (missingTokens.indexOf(token) >= 0) direct = true;
+      if (missingClasses.indexOf(token.slice(0, token.indexOf('-'))) >= 0) direct = true;
+    });
+    if (direct) return 0;
+    if (action.kind !== 'assistance' && action.category !== 'world' && ctx.activeProfessionId === action.professionId) return 1;
+    if (action.grants.credits > 0) return 2;
+    return 3;
+  }
+
+  function chapterApplyAction(snapshot, action, ctx) {
+    if (!chapterAffordable(snapshot, action.cost)) return null;
+    var next = chapterCloneSnapshot(snapshot);
+    if (action.kind === 'assistance') {
+      next.credits -= action.cost.credits;
+      Object.keys(action.cost.items).forEach(function (itemId) {
+        next.items[itemId] = (next.items[itemId] || 0) - action.cost.items[itemId];
+        if (next.items[itemId] <= 0) delete next.items[itemId];
+      });
+      mark(next.offers, action.offerId);
+    } else {
+      if (action.needsRental && state.rentalShip) {
+        next.rented = true;
+        next.steps.push({
+          kind: 'assistance',
+          mechanism: 'rental',
+          category: 'assistance',
+          shipId: state.rentalShip.shipId,
+          cost: { credits: 0, items: {} },
+          grants: { credits: 0, items: {}, evidence: [], flags: [] },
+          requiredIds: ['chapterId', state.rentalShip.shipId],
+          requiresSpecificProfession: false,
+        });
+      }
+      mark(next.cleared, action.commissionId);
+      next.credits += action.grants.credits;
+      Object.keys(action.grants.items).forEach(function (itemId) {
+        next.items[itemId] = (next.items[itemId] || 0) + action.grants.items[itemId];
+      });
+      action.grants.evidence.forEach(function (token) {
+        if (marked(ctx.allowedEvidence, token)) mark(next.evidence, token);
+      });
+      action.grants.flags.forEach(function (flag) {
+        if (FLAG_RE.test(flag)) mark(next.flags, flag);
+      });
+    }
+    next.steps.push({
+      kind: action.kind,
+      mechanism: action.mechanism,
+      category: action.category,
+      commissionId: action.commissionId || null,
+      offerId: action.offerId || null,
+      shipId: action.needsRental && state.rentalShip ? state.rentalShip.shipId : null,
+      cost: clone(action.cost) || { credits: 0, items: {} },
+      grants: clone(action.grants) || {},
+      requiredIds: action.requiredIds.slice(),
+      requiresSpecificProfession: false,
+    });
+    return chapterRefresh(next, ctx);
+  }
+
+  function chapterSolve(ctx, initial) {
+    var queue = [initial];
+    var seen = makeMap();
+    seen[chapterStateKey(initial)] = true;
+    var visited = 0;
+    var goal = null;
+    while (queue.length && visited < CHAPTER_PLAN_MAX_STATES) {
+      var current = queue.shift();
+      visited += 1;
+      if (ctx.entryMet && marked(current.flags, ctx.milestone)) {
+        goal = current;
+        break;
+      }
+      var actions = chapterPlanActions(current, ctx);
+      actions.sort(function (a, b) {
+        var rank = chapterActionRank(a, ctx, current) - chapterActionRank(b, ctx, current);
+        if (rank !== 0) return rank;
+        if (a.category !== b.category) return a.category === 'profession' ? -1 : 1;
+        if (a.tier !== b.tier) return nonNegInt(a.tier, 0) - nonNegInt(b.tier, 0);
+        return compareText(a.commissionId || a.offerId || '', b.commissionId || b.offerId || '');
+      });
+      for (var i = 0; i < actions.length; i += 1) {
+        var next = chapterApplyAction(current, actions[i], ctx);
+        if (!next) continue;
+        var key = chapterStateKey(next);
+        if (seen[key]) continue;
+        seen[key] = true;
+        queue.push(next);
+      }
+    }
+    return { goal: goal, visited: visited, exhausted: queue.length === 0 };
+  }
+
+  /**
+   * 当前章只读规划。成功返回完整缺口、真实可贡献委托、合法代办/世界协作、
+   * 提交条件、推荐动作与纯逻辑可达性证明；失败也返回结构化结果且不抛。
+   *
+   * 输入（全部只读）：chapterId、flags、evidence、cleared、available、
+   * acceptedProfessionIds、discoveredProfessionIds、wallet、quests、claims、
+   * runs、catalog。内容由同一实例的 configure() 注入，catalog 可携带 campaign
+   * 等投影；不写旗标、不扣款、不导航、不改任何既有 plan/explain 行为。
+   */
+  function chapterPlan(input) {
+    try {
+      if (!isConfigured()) return chapterPlanFailure(REASONS.notConfigured);
+      var options = isObject(input) ? input : {};
+      var chapterId = typeof options.chapterId === 'string' ? options.chapterId : '';
+      if (!chapterId) return chapterPlanFailure(REASONS.inputMissing);
+      var rawCampaign = chapterRawCampaign(options);
+      var chapter = chapterFind(rawCampaign, chapterId);
+      if (!chapter && !CHAPTER_FALLBACK_FLAGS[chapterId]) return chapterPlanFailure(REASONS.unknownChapter, { chapterId: chapterId });
+      var discovered = makeMap();
+      chapterTokenList(options.discoveredProfessionIds).forEach(function (id) { mark(discovered, id); });
+      var accepted = chapterAcceptedOf(options, Object.keys(discovered).length ? discovered : null);
+      var allowedCommissions = chapterAllowedCommissions(accepted);
+      var allowedEvidence = chapterAllowedEvidence();
+      var cleared = chapterClearedOf(options);
+      var flags = chapterFlagsOf(options);
+      var directEvidence = chapterTokenList(options.evidence).filter(function (token) { return marked(allowedEvidence, token); });
+      var quests = questRowsOf(options.quests);
+      var claims = claimRowsOf(options.claims);
+      var available = chapterAvailableOf(options);
+      var targetFlags = chapterTargetFlags(chapter, chapterId);
+      var milestone = targetFlags.length ? targetFlags[0] : CHAPTER_FALLBACK_FLAGS[chapterId];
+      var wallet = walletView(options.wallet);
+      var ctx = {
+        chapter: chapter,
+        chapterId: chapterId,
+        milestone: milestone,
+        targetFlags: targetFlags,
+        accepted: accepted,
+        discovered: discovered,
+        activeProfessionId: typeof options.activeProfessionId === 'string' && accepted.indexOf(options.activeProfessionId) >= 0 ? options.activeProfessionId : (accepted[0] || null),
+        allowedCommissions: allowedCommissions,
+        worldWorkSet: makeMap(),
+        allowedEvidence: allowedEvidence,
+        available: available,
+        quests: quests,
+        claims: claims,
+        directEvidence: directEvidence,
+        runs: chapterRunsOf(options),
+        completedOffers: chapterCommittedOffers(quests),
+        wallet: wallet,
+      };
+      state.worldWorkIds.forEach(function (id) { mark(ctx.worldWorkSet, id); });
+      ctx.actionList = state.commissions.filter(function (commission) { return marked(allowedCommissions, commission.commissionId); });
+      var initial = chapterRefresh(chapterBaseSnapshot(options, cleared, flags), ctx);
+      ctx.entryMet = !isObject(chapter) || chapterRequirementMet(isObject(chapter.entry) ? chapter.entry : {}, initial);
+      var entryMissing = !isObject(chapter) ? [] : chapterRequirementMissing(isObject(chapter.entry) ? chapter.entry : {}, initial, ctx);
+      var storedMilestone = marked(flags, milestone);
+      var milestoneMet = marked(initial.flags, milestone);
+      var ready = ctx.entryMet && milestoneMet;
+      var proofResult = ready
+        ? { goal: initial, visited: 1, exhausted: true }
+        : chapterSolve(ctx, initial);
+      var goal = proofResult.goal;
+      var reachable = !!goal;
+      var gaps = [];
+      function pushGap(gap) {
+        if (!gap) return;
+        if (gaps.some(function (existing) { return existing.kind === gap.kind && existing.id === gap.id; })) return;
+        gaps.push(gap);
+      }
+      entryMissing.forEach(function (item) { pushGap(chapterGapFromMissing(item, ctx)); });
+      if (!accepted.length) {
+        pushGap({ kind: 'profession', id: 'profession:not-accepted', reason: '还没有已接受的职业；只看真实世界协作，不点名其他职业', recoverable: false });
+      }
+      if (!milestoneMet) {
+        var storyMissing = initial.storyMissing[milestone] || [];
+        if (storyMissing.length) storyMissing.forEach(function (item) { pushGap(chapterGapFromMissing(item, ctx)); });
+        else if (milestone === 'C1.signal_fragment') {
+          pushGap({ kind: 'flag', id: 'flag:' + milestone, flag: milestone, reason: '还缺一笔真实交割', candidates: ctx.actionList.filter(function (commission) {
+            return commission.reward.flags.some(function (flag) { return CHAPTER_C1_SOURCES.indexOf(flag) >= 0; });
+          }).map(function (commission) { return commission.commissionId; }), recoverable: true });
+        } else {
+          pushGap({ kind: 'flag', id: 'flag:' + milestone, flag: milestone, reason: '这一章的条件还没到手', candidates: [], recoverable: false });
+        }
+      } else if (!storedMilestone && ctx.entryMet) {
+        pushGap({ kind: 'flag', id: 'flag:' + milestone, flag: milestone, reason: '条件已经齐了，等一次真实提交', candidates: [chapterId], recoverable: true });
+      }
+      var routes = [];
+      if (isObject(chapter) && Array.isArray(chapter.routes)) {
+        chapter.routes.forEach(function (route) {
+          if (!isObject(route)) return;
+          var requirement = isObject(route.requires) ? route.requires : {};
+          var met = chapterRequirementMet(requirement, initial);
+          var missing = met ? [] : chapterRequirementMissing(requirement, initial, ctx);
+          routes.push({
+            routeId: typeof route.routeId === 'string' ? route.routeId : null,
+            label: typeof route.label === 'string' ? route.label : '',
+            met: met,
+            missing: missing.map(function (item) {
+              return item.kind === 'commission' ? { kind: item.kind, commissionIds: item.candidates.slice() } : { kind: item.kind, flag: item.flag || null, token: item.token || null };
+            }),
+            requiresSpecificProfession: false,
+          });
+          if (!met && !ready) missing.forEach(function (item) { pushGap(chapterGapFromMissing(item, ctx)); });
+        });
+      }
+      var contributionCandidates = ctx.actionList.filter(function (commission) { return !marked(cleared, commission.commissionId); });
+      contributionCandidates.sort(function (a, b) {
+        var ra = chapterActionRank({ grants: a.reward, kind: 'commission-start', category: marked(ctx.worldWorkSet, a.commissionId) ? 'world' : 'profession', professionId: a.professionId }, ctx, initial);
+        var rb = chapterActionRank({ grants: b.reward, kind: 'commission-start', category: marked(ctx.worldWorkSet, b.commissionId) ? 'world' : 'profession', professionId: b.professionId }, ctx, initial);
+        if (ra !== rb) return ra - rb;
+        return compareCommissionStandard(a, b);
+      });
+      var contributions = contributionCandidates.map(function (commission) {
+        var action = chapterCommissionAction(commission, ctx, initial);
+        if (!action) return null;
+        var isWorld = action.category === 'world';
+        var out = {
+          kind: action.kind,
+          category: action.category,
+          commissionId: commission.commissionId,
+          gameId: commission.gameId,
+          tier: commission.tier,
+          title: action.title,
+          actionType: 'commission',
+          cost: action.cost,
+          grants: action.grants,
+          available: action.available,
+          actionable: action.actionable,
+          requiredIds: action.requiredIds,
+          reason: isWorld ? '这是不分行的真实工作，已接受职业都能承接。' : '这是当前已接受职业范围内的真实工单。',
+          recovery: action.needsRental && state.rentalShip ? { kind: 'assistance', mechanism: 'rental', requiredIds: ['chapterId', state.rentalShip.shipId] } : null,
+          requiresSpecificProfession: false,
+        };
+        if (!isWorld) out.professionId = commission.professionId;
+        return out;
+      }).filter(Boolean);
+
+      var fundingIds = contributionCandidates.filter(function (commission) {
+        return commission.reward.credits > 0 || commission.repeatSalaryCredits > 0;
+      }).map(function (commission) { return commission.commissionId; }).slice(0, 4);
+      function fundingRecovery(missing) {
+        var credit = (missing || []).filter(function (item) { return item.kind === 'credits'; })[0];
+        if (!credit || !fundingIds.length) return null;
+        return {
+          kind: 'commission-start',
+          requiredIds: ['chapterId', fundingIds[0]],
+          commissionId: fundingIds[0],
+          shortfall: credit.need,
+          reason: '先做一张真实工单把工钱结回来，再按明码办理。',
+        };
+      }
+      var assistance = [];
+      state.alternatives.forEach(function (offer) {
+        if (marked(ctx.completedOffers, offer.offerId)) return;
+        var cost = chapterCostOf(offer.cost);
+        var affordability = chapterActionAffordability(initial, cost);
+        var recovery = fundingRecovery(affordability.missing);
+        assistance.push({
+          kind: 'assistance',
+          mechanism: 'errand',
+          category: 'assistance',
+          actionType: 'offer',
+          offerId: offer.offerId,
+          title: offer.title,
+          cost: cost,
+          grants: { credits: 0, items: {}, evidence: offer.evidence.slice(), flags: offer.flags.slice() },
+          affordable: affordability.affordable,
+          actionable: affordability.affordable,
+          missing: affordability.missing,
+          requiredIds: ['chapterId', offer.offerId],
+          label: offer.title,
+          reason: affordability.affordable ? '按明码跑一趟，收据只记一次。' : '钱或材料不够，先补真实工钱/材料，不会替你按下办理。',
+          recovery: recovery,
+          requiresSpecificProfession: false,
+        });
+        Object.keys(cost.items).forEach(function (itemId) {
+          var have = initial.items[itemId] || 0;
+          var need = cost.items[itemId];
+          if (have >= need) return;
+          var material = state.materialIndex[canonicalItemId(state.materialAlias, itemId)];
+          if (!material) return;
+          var buy = material.buyPrice * (need - have);
+          var short = Math.max(0, buy - initial.credits);
+          assistance.push({
+            kind: 'assistance',
+            mechanism: 'market-material',
+            category: 'assistance',
+            actionType: 'market',
+            itemId: canonicalItemId(state.materialAlias, itemId),
+            title: '在旧港商店补齐' + material.name,
+            cost: { credits: buy, items: {} },
+            grants: { credits: 0, items: {}, evidence: [], flags: [] },
+            affordable: short === 0,
+            actionable: short === 0,
+            missing: short ? [{ kind: 'credits', need: short, have: initial.credits }] : [],
+            requiredIds: ['chapterId', canonicalItemId(state.materialAlias, itemId)],
+            label: '在旧港商店补齐' + material.name,
+            reason: '材料按固定价买，价格来自内容。',
+            recovery: fundingRecovery(short ? [{ kind: 'credits', need: short }] : []),
+            requiresSpecificProfession: false,
+          });
+        });
+      });
+      var combatAllowed = contributionCandidates.some(function (commission) {
+        return has(state.combatGames, commission.gameId);
+      });
+      if (combatAllowed && state.rentalShip && !ownsAnyShip(wallet.equipment)) {
+        assistance.push({
+          kind: 'assistance',
+          mechanism: 'rental',
+          category: 'assistance',
+          actionType: 'rental',
+          shipId: state.rentalShip.shipId,
+          title: '去码头借' + state.rentalShip.name,
+          cost: { credits: 0, items: {} },
+          grants: { credits: 0, items: {}, evidence: [], flags: [] },
+          affordable: true,
+          actionable: true,
+          missing: [],
+          requiredIds: ['chapterId', state.rentalShip.shipId],
+          label: '去码头借' + state.rentalShip.name,
+          reason: '免费租用，失手不丢机。',
+          recovery: null,
+          requiresSpecificProfession: false,
+        });
+      }
+      var collaborations = contributions.filter(function (entry) { return entry.category === 'world'; }).map(function (entry) {
+        return {
+          kind: 'assistance',
+          mechanism: 'world-work',
+          category: 'collaboration',
+          actionType: 'commission',
+          commissionId: entry.commissionId,
+          title: entry.title,
+          cost: entry.cost,
+          grants: entry.grants,
+          affordable: true,
+          actionable: entry.actionable,
+          requiredIds: entry.requiredIds.slice(),
+          label: entry.title,
+          reason: '世界通用工作不看职业，只按真实交割记账。',
+          recovery: entry.recovery,
+          requiresSpecificProfession: false,
+        };
+      });
+
+      var steps = goal ? goal.steps : [];
+      var plannedCredits = 0;
+      var spentCredits = 0;
+      var plannedItems = {};
+      var spentItems = {};
+      var minCredits = initial.credits;
+      var runningCredits = initial.credits;
+      var tokenViolations = [];
+      var flagViolations = [];
+      var professionViolations = [];
+      var availabilityViolations = [];
+      var projectedUnlocks = [];
+      var firstCommissionSeen = false;
+      steps.forEach(function (step) {
+        var cost = step.cost || { credits: 0, items: {} };
+        var grant = step.grants || {};
+        runningCredits -= nonNegInt(cost.credits, 0);
+        Object.keys(cost.items || {}).forEach(function (itemId) {
+          spentItems[itemId] = (spentItems[itemId] || 0) + cost.items[itemId];
+        });
+        runningCredits += nonNegInt(grant.credits, 0);
+        Object.keys(grant.items || {}).forEach(function (itemId) {
+          plannedItems[itemId] = (plannedItems[itemId] || 0) + grant.items[itemId];
+        });
+        plannedCredits += nonNegInt(grant.credits, 0);
+        spentCredits += nonNegInt(cost.credits, 0);
+        if (runningCredits < minCredits) minCredits = runningCredits;
+        (grant.evidence || []).forEach(function (token) {
+          if (!marked(allowedEvidence, token)) tokenViolations.push(token);
+        });
+        (grant.flags || []).forEach(function (flag) {
+          if (!FLAG_RE.test(flag)) flagViolations.push(flag);
+        });
+        if (step.category === 'profession' && step.commissionId) {
+          var commission = state.commissionIndex[step.commissionId];
+          if (!commission || accepted.indexOf(commission.professionId) < 0) professionViolations.push(step.commissionId);
+        }
+        if (step.commissionId && available.provided === true) {
+          if (!firstCommissionSeen) {
+            if (!marked(available.set, step.commissionId)) availabilityViolations.push(step.commissionId);
+            firstCommissionSeen = true;
+          } else if (!marked(available.set, step.commissionId)) {
+            projectedUnlocks.push(step.commissionId);
+          }
+        }
+      });
+      var firstAction = proofResult.goal && steps.length ? steps[0] : null;
+      var recommendedAction;
+      if (ready) {
+        recommendedAction = {
+          kind: 'chapter-submit',
+          requiredIds: ['chapterId'],
+          label: '把这一章的进展交回港口',
+          reason: '真实条件已经齐了。',
+          requiresSpecificProfession: false,
+        };
+      } else if (firstAction) {
+        recommendedAction = {
+          kind: firstAction.kind === 'assistance' ? 'assistance' : firstAction.kind,
+          requiredIds: firstAction.requiredIds.slice(),
+          label: firstAction.commissionId ? (state.commissionIndex[firstAction.commissionId] || {}).title || '' : (firstAction.shipId && state.rentalShip ? state.rentalShip.name : ''),
+          reason: '这是当前事实下可证明的第一步。',
+          recovery: null,
+          requiresSpecificProfession: false,
+        };
+        if (firstAction.kind !== 'assistance') recommendedAction.commissionId = firstAction.commissionId;
+        else {
+          if (firstAction.offerId) recommendedAction.offerId = firstAction.offerId;
+          if (firstAction.shipId) recommendedAction.shipId = firstAction.shipId;
+          if (firstAction.itemId) recommendedAction.itemId = firstAction.itemId;
+        }
+      } else {
+        recommendedAction = {
+          kind: 'no_action',
+          requiredIds: [],
+          reason: reachable ? '当前条件已齐，等待提交。' : '当前职业与世界协作都拿不到这一章的真实缺口；不提供假按钮。',
+          recovery: gaps.filter(function (gap) { return gap.recoverable === true; }).slice(0, 3).map(function (gap) {
+            return { kind: 'gap', id: gap.id, reason: gap.reason };
+          }),
+          requiresSpecificProfession: false,
+        };
+      }
+      var requiredEvidence = [];
+      (initial.storyMissing[milestone] || []).forEach(function (item) {
+        var gap = chapterGapFromMissing(item, ctx);
+        if (!gap || gap.kind !== 'evidence') return;
+        var id = gap.token || gap.id;
+        if (requiredEvidence.indexOf(id) < 0) requiredEvidence.push(id);
+      });
+      var requiredCommissions = [];
+      routes.forEach(function (route) {
+        route.missing.forEach(function (item) {
+          if (item.kind !== 'commission') return;
+          (item.commissionIds || []).forEach(function (id) {
+            if (requiredCommissions.indexOf(id) < 0) requiredCommissions.push(id);
+          });
+        });
+      });
+      return {
+        ok: true,
+        reason: null,
+        readOnly: true,
+        chapterId: chapterId,
+        title: isObject(chapter) && typeof chapter.title === 'string' ? chapter.title : '',
+        complete: storedMilestone && ctx.entryMet,
+        acceptedProfessionIds: accepted.slice(),
+        discoveredProfessionIds: uniqueSorted(Object.keys(discovered)),
+        gaps: gaps,
+        contributions: contributions,
+        assistance: assistance,
+        collaborations: collaborations,
+        submitConditions: {
+          ready: ready,
+          requiredFlags: (isObject(chapter) && isObject(chapter.entry) ? chapterTokenList(chapter.entry.allFlags) : []).concat([milestone]).filter(function (flag, index, list) { return list.indexOf(flag) === index; }),
+          requiredEvidence: requiredEvidence,
+          requiredCommissions: requiredCommissions,
+          routes: routes,
+          blockers: gaps.filter(function (gap) { return gap.recoverable === false; }).map(function (gap) {
+            return { kind: gap.kind, id: gap.id, reason: gap.reason };
+          }),
+        },
+        recommendedAction: recommendedAction,
+        proof: {
+          reachable: reachable,
+          goal: milestone,
+          steps: steps,
+          visitedStates: proofResult.visited,
+          maxStates: CHAPTER_PLAN_MAX_STATES,
+          cycles: 0,
+          noCycles: true,
+          usesOnlyAcceptedProfessions: professionViolations.length === 0,
+          professionViolations: professionViolations,
+          usesOnlyDeclaredTokens: tokenViolations.length === 0,
+          tokenViolations: tokenViolations,
+          noFakeFlags: flagViolations.length === 0,
+          flagViolations: flagViolations,
+          fundsReachable: runningCredits >= 0 && minCredits >= 0 && tokenViolations.length === 0 && professionViolations.length === 0,
+          currentAvailabilityRespected: availabilityViolations.length === 0,
+          availabilityViolations: availabilityViolations,
+          projectedUnlocks: uniqueSorted(projectedUnlocks),
+          evidenceUsed: initial.evidenceUsed === true,
+        },
+        economy: {
+          initialCredits: wallet.credits,
+          plannedCredits: plannedCredits,
+          spentCredits: spentCredits,
+          finalCredits: runningCredits,
+          minCredits: minCredits,
+          shortfall: Math.max(0, -minCredits),
+          spentItems: spentItems,
+          plannedItems: plannedItems,
+        },
+        contentVersion: state.contentVersion,
+      };
+    } catch (err) {
+      return chapterPlanFailure(REASONS.exception, { error: errorText(err) });
+    }
+  }
+
+  /* ------------------------------------------------------------------ *
+   * 公开 API（每个实例独立 state；create() 返回隔离实例)
    * ------------------------------------------------------------------ */
 
   var api = {
@@ -4391,6 +5500,7 @@
     plan: plan,
     worldWorkPath: buildWorldWorkPath,
     chapterAlternatives: chapterAlternatives,
+    chapterPlan: chapterPlan,
     explain: explain,
     validate: validate,
     create: buildInstance,
