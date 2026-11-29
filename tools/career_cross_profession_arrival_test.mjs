@@ -32,10 +32,12 @@ try {
       clues: {
         'CL-pendulum-tower': { sourceGame: 'pendulum-tower', seenAt: at, openedAt: at },
         'CL-star-raid': { sourceGame: 'star-raid', seenAt: at, openedAt: at },
+        'CL-gomoku': { sourceGame: 'gomoku', seenAt: at, openedAt: at },
       },
       professionProgress: {
         'engineering.structural': { state: 'accepted', discoveredAt: at, readAt: at, acceptedAt: at, firstArrivalAt: at, firstArrivalPending: false },
         'adventure.pilot': { state: 'read', discoveredAt: at, readAt: at },
+        'intel.tactics': { state: 'read', discoveredAt: at, readAt: at },
       },
     });
     const runId = 'run-cross-' + Date.now().toString(16);
@@ -103,6 +105,32 @@ try {
     };
   })()`);
   record('恢复前原职业 live run 仍被权威查询列出', resumeDiag.listed && resumeDiag.listed.ok === true && resumeDiag.listed.runs.length === 1, JSON.stringify(resumeDiag));
+
+  const restored = await (async () => {
+    await cdp.evaluate(`(async () => {
+      await window.ArcadeCareer.openMailbox({ clueId: 'CL-gomoku' });
+      return true;
+    })()`);
+    await cdp.waitFor(`!!document.querySelector('[data-career-panel="mailbox"] [data-clue-id="CL-gomoku"][aria-current="true"]')`, { timeout: 15000 });
+    await cdp.evaluate(`(async () => {
+      await window.ArcadeCareer.openInvitation({
+        clueId: 'CL-gomoku',
+        firstArrival: false,
+        returnTo: { kind: 'port', panel: 'mailbox', clueId: 'CL-gomoku' },
+      });
+      return true;
+    })()`);
+    await cdp.waitFor(`!!document.querySelector('[data-career-panel="arrival"] [data-action="defer-invitation"]')`, { timeout: 15000 });
+    const invitationAttrs = await cdp.evaluate(`(() => [...document.querySelectorAll('[data-career-panel]')].map((panel) => ({ panel: panel.getAttribute('data-career-panel'), mode: panel.getAttribute('data-invitation-mode'), returnPanel: panel.getAttribute('data-return-panel'), defer: !!panel.querySelector('[data-action="defer-invitation"]') })))()`);
+    await cdp.click('[data-career-panel="arrival"] [data-action="defer-invitation"]');
+    await cdp.evaluate('new Promise((resolve) => setTimeout(resolve, 1500))');
+    return cdp.evaluate(`(() => {
+      const rows = [...document.querySelectorAll('[data-career-panel="mailbox"] [data-clue-id]')].map((row) => ({ id: row.getAttribute('data-clue-id'), current: row.getAttribute('aria-current') }));
+      const row = rows.filter((item) => item.id === 'CL-gomoku')[0] || null;
+      return { row, rows: rows.slice(0, 6), panels: [...document.querySelectorAll('[data-career-panel]')].map((node) => node.getAttribute('data-career-panel')), invitationOpen: !!document.querySelector('[data-career-panel="arrival"] [data-action="defer-invitation"]'), invitationAttrs: ${JSON.stringify(invitationAttrs)} };
+    })()`);
+  })();
+  record('邀请拒绝后恢复原信箱条目而非默认选中', !!restored.row && restored.row.current === 'true' && restored.invitationOpen === false, JSON.stringify(restored));
 
   const finalRun = await cdp.evaluate(`(async () => await window.ArcadeCareer.db.getRun(${JSON.stringify(prepared.runId)}))()`);
   record('双职业操作后原委托奖励/票据仍未被改写', !!finalRun && finalRun.status === 'active' && finalRun.commissionId === 'pendulum-tower.T1' && finalRun.careerId === prepared.careerId, JSON.stringify(finalRun));

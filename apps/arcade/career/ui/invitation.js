@@ -19,7 +19,7 @@
 (function (root) {
   'use strict';
 
-  const manager = { shell: null, context: null, token: 0, unsubscribe: null };
+  const manager = { shell: null, context: null, token: 0, unsubscribe: null, returnTo: null, onReturnTo: null };
   const DESTRUCTIVE_REASONS = ['career-imported', 'career-archived', 'career-unarchived', 'career-reset'];
 
   function isObject(value) {
@@ -187,17 +187,18 @@
     try { context.announce(text); } catch (err) { /* visible state remains authoritative */ }
   }
 
-  function returnToOrigin(context) {
-    if (!isObject(context)) return;
-    const target = context.returnTo;
+  function returnToOrigin(context, fallbackTarget, fallbackHandler) {
+    if (!isObject(context) && !isObject(fallbackTarget)) return;
+    const target = (isObject(context) && context.returnTo) || fallbackTarget;
     if (!isObject(target)) return;
-    const handler = typeof context.onReturnTo === 'function'
+    const handler = (isObject(context) && typeof context.onReturnTo === 'function')
       ? context.onReturnTo
-      : isObject(context.api) && typeof context.api.onReturnTo === 'function' ? context.api.onReturnTo : null;
+      : fallbackHandler
+        || (isObject(context) && isObject(context.api) && typeof context.api.onReturnTo === 'function' ? context.api.onReturnTo : null);
     if (!handler) return;
     /* returnTo is navigation metadata only: never use it to accept, sign or start. */
     try {
-      const result = handler.call(context, target);
+      const result = handler.call(context || root, target);
       if (result && typeof result.catch === 'function') result.catch(() => {});
     } catch (err) { /* closing always completes even when navigation fails */ }
   }
@@ -211,6 +212,8 @@
     const settle = !options || options.settle !== false;
     const context = manager.context;
     const shell = manager.shell;
+    const target = manager.returnTo;
+    const handler = manager.onReturnTo;
     const wasOpen = !!shell;
     manager.token += 1;
     if (manager.unsubscribe) {
@@ -219,11 +222,13 @@
     }
     manager.shell = null;
     manager.context = null;
+    manager.returnTo = null;
+    manager.onReturnTo = null;
     let closed = false;
     if (shell) {
       try { closed = shell.close() !== false; } catch (err) { closed = true; }
     }
-    if (settle && wasOpen) returnToOrigin(context);
+    if (settle && wasOpen) returnToOrigin(context, target, handler);
     return wasOpen && closed;
   }
 
@@ -347,6 +352,9 @@
     if (result && result.panel) {
       result.panel.setAttribute('data-invitation-mode', model.mode);
       result.panel.setAttribute('data-invitation-created', String(model.created));
+      if (isObject(model.returnTo) && typeof model.returnTo.panel === 'string') {
+        result.panel.setAttribute('data-return-panel', model.returnTo.panel);
+      }
     }
   }
 
@@ -461,6 +469,10 @@
     };
     manager.shell = shell;
     manager.context = ctx;
+    manager.returnTo = ctx.returnTo || null;
+    manager.onReturnTo = typeof ctx.onReturnTo === 'function'
+      ? ctx.onReturnTo
+      : (isObject(ctx.api) && typeof ctx.api.onReturnTo === 'function' ? ctx.api.onReturnTo : null);
     const opened = shell.open({
       title: '旧港邀请',
       state: 'loading',
@@ -472,6 +484,8 @@
     if (!opened || !opened.ok) {
       manager.shell = null;
       manager.context = null;
+      manager.returnTo = null;
+      manager.onReturnTo = null;
       return opened || { ok: false, reason: 'open-failed' };
     }
     manager.unsubscribe = subscribe(ctx);

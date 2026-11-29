@@ -37,10 +37,13 @@
 | `node tools/career_profession_arrival_test.mjs` | L1 | 10/10 | <1s |
 | `node tools/career_ui_invitation_adapters_test.mjs` | L1 | 142/142 | <1s |
 | `node tools/career_ui_invitation_return_test.mjs` | L1 | 49/49 | <1s |
-| `node tools/career_cross_profession_arrival_test.mjs` | L2 | 9/9 | 4.656s |
-| `node --check`（bridge/mailbox/town/新模块） | L0 | PASS | — |
+| `node tools/career_cross_profession_arrival_test.mjs` | L2 | 10/10 | 4.656s（初版）/6.358s（复审修复后） |
+| `node tools/career_flow_e2e_test.mjs --crossover-only` | L2 | 239/239 | 57.956s（集成）/57.88s（复审修复后） |
+| `node --check`（bridge/mailbox/town/new modules） | L0 | PASS | — |
 
-失败指纹：定向跨职业门禁首轮用 raw `api.commission.start`，未经过 UI 门面而未消费首到港；改用与 UI 同源的 `commissionUi()` 后通过。合成 fixture 的 ticket 深链激活不作为通过依据，已移除该项；真实深链恢复由 `--crossover-only` 覆盖。未降低任何断言。
+## 3.1 独立复审与修复
+
+首轮 Reviewer：`REQUEST_CHANGES`，0 Blocker / 1 Major / 2 Minor。Major M1 是邀请返回的 `clueId` 虽传入 bridge，但 `onReturnTo` 只按 panel 打开面板，未恢复原信箱条目。已修复：`openMailbox(input)` 接受 `clueId` 并传给组件；`returnFromInvitation` 把 `clueId/commissionId/runId` 传给对应 opener；`api.openInvitation`/`api.onReturnTo` 作为同源入口暴露；邀请 adapter 在关闭时固定使用打开会话捕获的 returnTo/handler。新增浏览器断言：从未接受的后续职业信件打开邀请并点「以后再说」，原 `CL-gomoku` 条目重新 `aria-current=true`，邀请层关闭。Minor m1 更正 `commissionUi()` 文档为“与 UI 同源的权威门面”；m2 将 `action-intent.js`/`action-resolver.js` 加入 SW `CORE_PATHS`。修复后 10/10、239/239 与两套邀请纯 Node 门禁（142/142、49/49）全绿。
 
 ## 4. 未运行 / 未验证
 

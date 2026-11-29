@@ -4552,10 +4552,16 @@
   function returnFromInvitation(target) {
     if (!isObject(target)) return { ok: false, reason: 'bad-return-to' };
     var panel = typeof target.panel === 'string' ? target.panel : '';
-    if (panel === 'mailbox') return openMailbox();
-    if (panel === 'town') return openTown();
-    if (panel === 'receipt') return openReceipt();
-    if (panel === 'hangar') return openHangar();
+    var input = {
+      clueId: typeof target.clueId === 'string' ? target.clueId : null,
+      commissionId: typeof target.commissionId === 'string' ? target.commissionId : null,
+      runId: typeof target.runId === 'string' ? target.runId : null,
+      returnTo: target,
+    };
+    if (panel === 'mailbox') return openMailbox(input);
+    if (panel === 'town') return openTown(input);
+    if (panel === 'receipt') return openReceipt(input);
+    if (panel === 'hangar') return openHangar(input);
     return { ok: true, kind: target.kind || 'game-result' };
   }
 
@@ -4644,7 +4650,7 @@
     return context;
   }
 
-  function openMailbox() {
+  function openMailbox(input) {
     return Promise.resolve(safe(
       'open-mailbox',
       function () {
@@ -4657,7 +4663,10 @@
           var target = typeof mailbox.open === 'function' ? mailbox.open : typeof mailbox.show === 'function' ? mailbox.show : null;
           if (!target) return uiUnavailable('ui-unavailable');
           try {
-            var returned = target.call(mailbox, uiContext());
+            var returned = target.call(mailbox, uiContext(isObject(input) ? {
+              clueId: input.clueId || null,
+              returnTo: input.returnTo || null,
+            } : {}));
             addHubReturnLink(returned);
             if (returned && typeof returned.then === 'function') {
               Promise.resolve(returned).catch(function (err) {
@@ -5775,6 +5784,8 @@
     api.finish = finish;
     api.state = stateSnapshot;
     api.openMailbox = openMailbox;
+    api.openInvitation = openInvitation;
+    api.onReturnTo = returnFromInvitation;
     api.openClue = openClue;
     api.openSettings = openSettings;
     api.getCareerArchive = readCareerArchive;
@@ -5788,7 +5799,7 @@
     api.originLetter = originLetter;
     /* 0.16 职业委托（向后兼容扩展）：无 ticket 时 commissionRun=null，行为与 0.15 相同。 */
     api.commission = commissionModule() || null;
-    /* 0.24.4 只读 UI 门面访问器：与 ctx.commission 同源，便于定向门禁复用真实授权路径。 */
+    /* 0.24.4 与 UI 同源的权威门面访问器；最终授权仍在 commission-core 事务内。 */
     api.commissionUi = function () { return commissionForUi(); };
     api.professionView = professionViewModule();
     /* 0.24 只读世界叙事门面；模块未装载时为 null（调用方按缺失降级）。 */

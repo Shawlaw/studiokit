@@ -12,7 +12,7 @@
 - `profession-state.js` 为每个职业记录 `firstArrivalPending/firstArrivalAt`，后接受职业也能拥有独立首次引入；重复消费幂等，旧档全局 cursor 兼容，旧档已接受不重播。
 - bridge 把 resolver/授权结果加性附到 `careerView.story.actionStatus/actionIntent`，港口眼下据此识别继续/提交状态；公共入口委托仍由 commission-core 事务裁决。
 - 邀请返回固定形状 `{kind,panel,gameId?,commissionId?,runId?,clueId?}`，由 bridge 的 `onReturnTo` 恢复原信箱/港口/回执上下文；拒绝与关闭不接单、不发奖。
-- `commissionUi()` 只读门面与 `resolveAction()`/`inspectCommissionAction()` 为调试/定向门禁提供与 UI 同源的入口，不新增写权限。
+- `commissionUi()` 是与 UI 同源的权威门面访问器（包含受控 `start`，最终授权仍在 commission-core 事务内），`resolveAction()`/`inspectCommissionAction()` 为只读调试/定向门禁入口；未新增绕过核心的写权限。
 
 ## 2. 不变量
 

@@ -54,6 +54,8 @@ const CORE_PATHS = [
   './career/entry-router.js',
   './career/backup.js',
   './career/commission-core.js',
+  './career/action-intent.js',
+  './career/action-resolver.js',
   './career/star-combat-config.js',
   './career/rental.js',
   './career/alternatives.js',
