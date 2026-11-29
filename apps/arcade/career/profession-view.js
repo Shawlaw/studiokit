@@ -172,6 +172,24 @@
     return out.sort();
   }
 
+  /**
+   * 首次接受来源只用于已建立身份后的信/章/回执；首次发现事实保留在 state，
+   * 但绝不在这里回退猜测。导入/旧档里来源若不能映射到至少一个已接受职业，
+   * 就把公开来源裁成 null：不泄漏未接受职业，也不写任何状态。
+   */
+  function publicAcceptedOriginGameId(state, catalog) {
+    var gameId = state.acceptedOriginGameId;
+    if (!stableId(gameId)) return null;
+    var accepted = acceptedProfessionIds(state, catalog);
+    var mappedToAccepted = catalog.games.some(function (game) {
+      return isObject(game) && game.gameId === gameId
+        && arrayOf(game.professions).some(function (professionId) {
+          return accepted.indexOf(professionId) >= 0;
+        });
+    });
+    return mappedToAccepted ? gameId : null;
+  }
+
   function futureVersion(state) {
     return Number.isInteger(state.professionVersion) && state.professionVersion > PROFESSION_VERSION;
   }
@@ -645,9 +663,7 @@
       out.story.history = storyHistory(state, catalog, context);
       return out;
     }
-    if (stableId(state.acceptedOriginGameId) && catalog.games.some(function (game) {
-      return isObject(game) && game.gameId === state.acceptedOriginGameId;
-    })) out.originGameId = state.acceptedOriginGameId;
+    out.originGameId = publicAcceptedOriginGameId(state, catalog);
     if (accepted.indexOf(state.activeProfessionId) >= 0) out.activeProfessionId = state.activeProfessionId;
     out.professions = accepted.map(function (professionId) {
       var raw = professionOf(catalog, professionId);
