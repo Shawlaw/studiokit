@@ -4,8 +4,8 @@
  *
  * 复用 tools/lib/arcade_cdp.mjs 与既有 createRecorder。纯逻辑部分直接读取真实
  * career/content/registry.json，按 N*(N-1) 生成有向职业组合（当前目录为 16*15=240），
- * 不把 16 写死。浏览器部分仅保留不重复的 E08 零泄漏探针；E01/E02/E03/E06 显式
- * NOT_RUN，由各自专项门禁在对应 SHA 上覆盖，本矩阵不冒称重复执行。
+ * 不把 16 写死。浏览器部分只实际执行 E08 零泄漏探针；E01–E07 显式 NOT_RUN
+ * 并记录专项映射，不计入 PASS，也不冒称同 SHA 覆盖。
  * 使用生产页面、真实 IndexedDB、按需加载与已有游戏钩子；不跑 release/full。
  *
  * W9/W10/W11 尚未合入本 worktree 时，相关契约组明确记 NOT_RUN，绝不记 PASS。
@@ -134,7 +134,7 @@ try {
 }
 if (options.help) {
   console.log(`用法：${exactCommand()} [--logic-only|--browser-only] [--allow-not-run]`);
-  console.log('默认执行纯逻辑 + E01/E02/E03/E06/E08；可选模块缺失记 NOT_RUN。');
+  console.log('默认执行纯逻辑 + E08；E01–E07 显式 NOT_RUN 并记录专项映射。');
   process.exit(0);
 }
 
@@ -1178,5 +1178,5 @@ const summary = rec.summary();
 const durationMs = Date.now() - startedAt;
 const exitCode = summary.failed > 0 ? 1 : notRuns.length > 0 && !options.allowNotRun ? 2 : 0;
 console.log(`NOT_RUN ${notRuns.length}${notRuns.length ? ' — ' + notRuns.map((row) => row.name).join('; ') : ''}`);
-console.log(`EVIDENCE sha=${gitSha()} | version=${arcadeVersion()} | task=C03 | level=L1 | command=${exactCommand()} | scope=${options.logic ? 'logic+optional' : ''}${options.logic && options.browser ? '+' : ''}${options.browser ? 'E01/E02/E03/E06/E08' : ''} | duration=${durationMs}ms | exit=${exitCode} | artifact=console | result=${summary.failed > 0 ? 'FAIL' : notRuns.length ? 'PASS_WITH_NOT_RUN' : 'PASS'} | rerun=none`);
+console.log(`EVIDENCE sha=${gitSha()} | version=${arcadeVersion()} | task=C03 | level=L1 | command=${exactCommand()} | scope=${options.logic ? 'logic+optional' : ''}${options.logic && options.browser ? '+' : ''}${options.browser ? 'E08' : ''} | duration=${durationMs}ms | exit=${exitCode} | artifact=console | result=${summary.failed > 0 ? 'FAIL' : notRuns.length ? 'PASS_WITH_NOT_RUN' : 'PASS'} | rerun=none`);
 process.exitCode = exitCode;

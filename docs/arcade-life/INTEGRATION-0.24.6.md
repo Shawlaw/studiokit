@@ -34,7 +34,7 @@
 
 ## 2.1 独立复审与修复
 
-首轮 Reviewer：`REQUEST_CHANGES`，1 Blocker（validate_site.py 硬编码 0.24.3）、4 Major（loader/migration 未装载、成功态误记、recovery 不可执行、矩阵覆盖说明过强）。已修复：同步强制版本断言；loader/migration 改为启动期纯模块并真实接入 `openCareerUi`；只用 `ok===true` 记成功，失败记 reason 并可 `retryCareerUi()` 重开；town 按真实 `result.reason` 生成文案与“重新试一次”按钮；修正 PWA 测试版本/预载清单并复跑 18/18；矩阵和集成记录明确 4 项 NOT_RUN 不构成同 SHA PASS。修复后 validate_site PASS、纯门禁全绿、full 658/658、crossover 239/239、PWA 18/18。
+首轮 Reviewer：`REQUEST_CHANGES`，1 Blocker（validate_site.py 硬编码 0.24.3）、4 Major（loader/migration 未装载、成功态误记、recovery 不可执行、矩阵覆盖说明过强）。已修复：同步强制版本断言；loader/migration 改为启动期纯模块并真实接入 `openCareerUi`；只用 `ok===true` 记成功，失败记 reason 并可 `retryCareerUi()` 重开；town 按真实 `result.reason` 生成文案与“重新试一次”按钮；修正 PWA 测试版本/预载清单并复跑 18/18；矩阵和集成记录明确 E01–E07 共 7 项 NOT_RUN 不构成同 SHA PASS。修复后 validate_site PASS、纯门禁全绿、full 658/658、crossover 239/239、PWA 18/18。
 
 ## 3. 未运行 / 未验证
 
