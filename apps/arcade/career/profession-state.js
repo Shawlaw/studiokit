@@ -103,6 +103,8 @@
       readAt: null,
       acceptedAt: null,
       completedAt: null,
+      firstArrivalPending: false,
+      firstArrivalAt: null,
     };
   }
 
@@ -136,6 +138,8 @@
       readAt: iso(raw.readAt) || null,
       acceptedAt: iso(raw.acceptedAt) || null,
       completedAt: iso(raw.completedAt) || null,
+      firstArrivalPending: rankOf(state) >= rankOf('accepted') && raw.firstArrivalPending === true,
+      firstArrivalAt: iso(raw.firstArrivalAt) || null,
     };
   }
 
@@ -194,8 +198,13 @@
     if (isObject(raw.professionProgress)) {
       Object.keys(raw.professionProgress).forEach((professionId) => {
         if (!validId(professionId)) return;
-        const normalized = normalizeProgress(raw.professionProgress[professionId], iso(now));
-        if (normalized) base.professionProgress[professionId] = normalized;
+        const rawProgress = raw.professionProgress[professionId];
+        const normalized = normalizeProgress(rawProgress, iso(now));
+        if (normalized) {
+          base.professionProgress[professionId] = withLegacyArrivalCursor(
+            normalized, rawProgress, base.narrativeCursor.nodeId, professionId
+          );
+        }
       });
     }
     base.updatedAt = laterTimestamp(iso(now), raw.updatedAt);
@@ -238,6 +247,30 @@
   function progressOf(state, professionId) {
     const progress = state && isObject(state.professionProgress) ? state.professionProgress : null;
     return progress && isObject(progress[professionId]) ? progress[professionId] : null;
+  }
+
+  function hasOwn(value, key) {
+    return isObject(value) && Object.prototype.hasOwnProperty.call(value, key);
+  }
+
+  /** 旧档只有全局 invitation cursor 时，才把“缺字段”推导为待到港。 */
+  function withLegacyArrivalCursor(normalized, raw, cursorNodeId, professionId) {
+    if (!normalized || rankOf(normalized.state) < rankOf('accepted')) return normalized;
+    if (hasOwn(raw, 'firstArrivalPending') || iso(normalized.firstArrivalAt)) return normalized;
+    if (cursorNodeId === 'invitation:' + professionId) normalized.firstArrivalPending = true;
+    return normalized;
+  }
+
+  /** deriveLegacyAcceptance 就地规整既有职业行，不可把“已接受但缺字段”当成待到港。 */
+  function normalizeArrivalFields(row, cursorNodeId, professionId) {
+    if (!isObject(row)) return row;
+    const missingPending = !hasOwn(row, 'firstArrivalPending');
+    const acceptedAt = iso(row.firstArrivalAt);
+    const legacyArrival = missingPending && !acceptedAt && rankOf(row.state) >= rankOf('accepted')
+      && cursorNodeId === 'invitation:' + professionId;
+    row.firstArrivalPending = legacyArrival || row.firstArrivalPending === true;
+    row.firstArrivalAt = acceptedAt || null;
+    return row;
   }
 
   function recordGlimpsed(state, input) {
@@ -309,6 +342,8 @@
     const at = iso(input.at);
     prior.state = 'accepted';
     prior.acceptedAt = prior.acceptedAt || at || null;
+    prior.firstArrivalPending = true;
+    prior.firstArrivalAt = null;
     if (!next.acceptedOriginGameId) next.acceptedOriginGameId = input.gameId;
     next.activeProfessionId = input.professionId;
     if (!isObject(next.narrativeCursor)) next.narrativeCursor = { chapterId: 'C0', nodeId: null };
@@ -439,19 +474,27 @@
 
   /**
    * 首次到港被真实消费：玩家在到港面板点了第一份工作并成功开局。
-   * 只把叙事游标从 `invitation:<id>` 推进到 `arrival:<id>`，不改职业状态、
-   * 不发奖励、不写故事事件；重复调用是纯 no-op（关页重开不重播首到港）。
+   * 每个职业以自己的 pending/到港时间为准；旧档仅在两个字段都缺省时兼容全局
+   * `invitation:<id>` cursor。全局 cursor 仍按旧契约推进，但不覆盖其他职业的游标。
+   * 不改职业状态、不发奖励、不写故事事件；重复调用是纯 no-op。
    */
   function consumeFirstArrival(state, input) {
     const next = nextState(state);
     if (!next || !isObject(input) || !validId(input.professionId)) return fail(state, 'bad-profession-id');
+    if (professionVersionOf(next) > PROFESSION_VERSION) return fail(state, 'future-profession-version');
     const progress = progressOf(next, input.professionId);
     if (!progress || rankOf(progress.state) < rankOf('accepted')) return fail(state, 'not-accepted');
+    const cursorNodeId = isObject(next.narrativeCursor) ? next.narrativeCursor.nodeId : null;
+    const normalized = withLegacyArrivalCursor(
+      normalizeProgress(progress, null), progress, cursorNodeId, input.professionId
+    );
+    if (!normalized.firstArrivalPending) return done(next, { duplicate: true, consumed: false });
+    progress.firstArrivalPending = false;
+    progress.firstArrivalAt = iso(input.at) || iso(progress.firstArrivalAt) || null;
     if (!isObject(next.narrativeCursor)) next.narrativeCursor = { chapterId: 'C0', nodeId: null };
-    if (next.narrativeCursor.nodeId !== 'invitation:' + input.professionId) {
-      return done(next, { duplicate: true, consumed: false });
+    if (next.narrativeCursor.nodeId === 'invitation:' + input.professionId) {
+      next.narrativeCursor.nodeId = 'arrival:' + input.professionId;
     }
-    next.narrativeCursor.nodeId = 'arrival:' + input.professionId;
     next.updatedAt = laterTimestamp(next.updatedAt, iso(input.at));
     return done(next, { duplicate: false, consumed: true });
   }
@@ -540,6 +583,10 @@
       }
       derived.push({ professionId: professionId, source: evidence[professionId].source, at: evidence[professionId].at || null });
       next.professionProgress[professionId] = row;
+    });
+    const cursorId = isObject(next.narrativeCursor) ? next.narrativeCursor.nodeId : null;
+    Object.keys(next.professionProgress).forEach((professionId) => {
+      normalizeArrivalFields(next.professionProgress[professionId], cursorId, professionId);
     });
     if (!next.acceptedOriginGameId) {
       const fromProfile = profile && validGameId(profile.originGameId)
