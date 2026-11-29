@@ -4,6 +4,7 @@
 
 | ID | 类型 | 任务 | 状态 | 依赖 | 备注 |
 |---|---|---|---|---|---|
+| T161 | agent | Arcade 0.24.5 主线行动、终局路线与起源披露收口 | GATE_PASSED | T160 | nextAction 十项联合、真实章节/终局规划、首次接受来源 gate；候选 `1d7a9f0`，full flow 658/658、crossover 239/239，Reviewer 三轮后 APPROVE；未 push/发布，release/full profile/真机 NOT_RUN。证据见 `docs/arcade-life/INTEGRATION-0.24.5.md`。 |
 | T160 | agent | Arcade 0.24.4 跨职业入口闭环与统一行动授权 | GATE_PASSED | T159 | 统一 action intent / 只读 resolver，后接受职业独立首次到港与邀请返回上下文；候选 `1450d0d`，纯 Node 门禁全绿，crossover 239/239，跨职业到港 10/10，Reviewer 增量 APPROVE；未 push/发布，release/full/真机 NOT_RUN。证据见 `docs/arcade-life/INTEGRATION-0.24.4.md`。 |
 | T159 | agent | Arcade 0.24.3 fast-forward 合入 main 并双端发布 | DONE | T158 | Owner 明确授权 `PUBLISH_TO_MAIN`（本轮「都弄完测完了你就发版吧」）；release 53/53 PASS（not full，2954.713s），独立复审 APPROVE；fast-forward main `96feb10`，Actions `46251386590` 五个作业全绿，verify_deploy 113/113，双端 Chromium 0.24.3、16 卡、零溢出、零 console error。证据见 `docs/arcade-life/INTEGRATION-0.24.3.md`。 |
 | T158 | agent | 五款游戏主动收尾与黄金矿工误触修复 | DONE | T157 | 层塔、黄金矿工、影跃、雪铃、2048 经典局可暂停收工，星海可返航结算；2048 / 星海生涯达标可提交委托，2048 胜利退出也会提交。黄金矿工画布按钮移除，晋级改到暂停页。主动收尾门禁 46/46，冒烟 120/120，紧凑触控 18/18，生涯端到端 658/658，三款六阶委托夹具全通过，静态门禁 45/45。本地修改，待发布；full / 真机未验证。 |

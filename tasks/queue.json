@@ -3,6 +3,21 @@
   "project": "StudioKit",
   "tasks": [
     {
+      "id": "T161",
+      "title": "Arcade 0.24.5 主线行动、终局路线与起源披露收口",
+      "kind": "agent",
+      "status": "GATE_PASSED",
+      "dependsOn": ["T160"],
+      "ownerAuthorizationRequired": false,
+      "acceptance": [
+        "nextAction 十项判别联合只读授权，缺参/错配 fail closed",
+        "真实章节规划与三终局路线可达，不泄漏未发现职业",
+        "首次接受来源不被首次发现或其他职业覆盖",
+        "独立复审 APPROVE，未 push/发布"
+      ],
+      "evidence": "候选 1d7a9f0；23/23 next-action、1349/1349 chapter-plan、13/13 ending-route、73/73 origin-view、5/5 origin-letter；full flow 658/658、crossover 239/239、tower 81/81、cross-arrival 10/10。Reviewer 三轮后 APPROVE。release/full profile/真机 NOT_RUN。见 docs/arcade-life/INTEGRATION-0.24.5.md。"
+    },
+    {
       "id": "T160",
       "title": "Arcade 0.24.4 跨职业入口闭环与统一行动授权",
       "kind": "agent",
