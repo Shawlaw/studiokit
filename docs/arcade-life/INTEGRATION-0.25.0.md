@@ -1,9 +1,9 @@
 # Arcade 0.25.0 集成与验证
 
 - 版本链：0.25.0 / SW `studiokit-arcade-0.25.0-v1`
-- 基线：0.24.6 候选 `6f83b8b`；集成分支 `feat/arcade-0.25.0`
+- 基线：0.24.6 任务状态提交 `6f83b8b`（0.24.6 候选为 `3098af0`）；集成分支 `feat/arcade-0.25.0`
 - 设计 / 回滚：[`DESIGN-0.25.0.md`](../../apps/arcade/DESIGN-0.25.0.md)
-- 状态：候选完成，等待独立复审；未 push、未发布，`PUBLISH_TO_MAIN` 未授权
+- 状态：GATE_PASSED / APPROVE（候选 `1415a56`）；未 push、未发布，`PUBLISH_TO_MAIN` 未授权
 
 ## 1. D00 映射冻结
 
@@ -26,7 +26,7 @@
 | 命令 | 级别 | 结果 | 耗时 |
 |---|---|---:|---:|
 | `node tools/career_story_scenes_test.mjs` | L1 | 30/30 | <1s |
-| `node tools/career_story_continuity_test.mjs` | L1 | 6/6 | <1s |
+| `node tools/career_story_continuity_test.mjs` | L1 | 8/8 | <1s |
 | `node tools/career_story_assets_test.mjs` | L1 | PASS | <1s |
 | `node tools/career_story_copy_a_test.mjs` | L1 | 288 字段逐字一致 | <1s |
 | `node tools/career_story_copy_b_test.mjs` | L1 | 193/193 | <1s |
@@ -37,13 +37,13 @@
 | `node tools/career_cross_profession_arrival_test.mjs` | L2 | 10/10 | ~6s |
 | `node tools/career_pwa_offline_test.mjs` | L1 | 18/18 | ~19s |
 
-集成中真实浏览器门禁发现两处问题并修复：场景 SVG 相对路径在游戏页误解析为 `games/career/...`；375×548 短视口场景段落推低主行动。已改为按 `careerDir/base` 解析资产并在 ≤620px 高视口隐藏场景节点；修复后 full 658/658、PWA 18/18、crossover 239/239。未降低断言。
+集成中真实浏览器门禁发现两处问题并修复：场景 SVG 相对路径在游戏页误解析为 `games/career/...`；375×548 短视口场景段落推低主行动。已改为按 `careerDir/base` 解析资产，并在短视口提供完整 44px“展开剧情”入口、压缩留白且保留正文可达；修复后 full 660/660、PWA 18/18、crossover 240/240。未降低断言。
 
 ## 3.1 独立复审与修复
 
 首轮 Reviewer：`REQUEST_CHANGES`，3 Blocker（scene 事实/游标/CTA 断链、96 份 copy 与 16 引入无消费者、E01–E16/状态文案未接入）、1 Major（短视口隐藏整章）、3 Minor（场景 alt、未加载的全局 tokens.css、基线表述）。已修复：从真实 story snapshot 取 quests/claims/wallet/profile，按 C4 才加载 ending；chapterPlan/endingRoute 改为真实投影；narrativeCursor 增加纯阅读游标并在 careerView 完成前串行写入，避免与 commission.start 代次竞争；港口 StoryCard 消费正式 actionLabel 与 storyBrief，邀请/消息消费正式 firstArrival/laterLetter，收据消费 storySuccess；E01–E16 按已接受游戏与 committed facts 解析并抑制旧交汇重复；短视口仅隐藏插画/说话人、正文保留单行可达；场景 alt 从 manifest label 生成；删除未加载的全局 tokens.css。flow 测试同步到 0.25 正式文案/CTA 契约，未降低业务断言。
 
-修复后 L0/L1 全绿；full flow 658/658、crossover 239/239、跨职业到港 10/10、PWA 18/18。等待 Reviewer 增量确认。
+修复后 L0/L1 全绿；full flow 658/658、crossover 239/239、跨职业到港 10/10、PWA 18/18。后续增量复审继续闭环，最终结果见下文。
 
 第二轮 Reviewer 指出：planner/ending 变量重复覆盖、阅读游标自动推进、CTA 与动作错配、title/journal/工作卡 copy 未消费、连续性去重/状态/旧交汇抑制未闭环、短视口正文不可展开、profession-state 形状门禁未同步。已再次修复：移除重复赋值；阅读游标改由 `markStoryRead` 在玩家提交/展开/收下回响时写入；chapter-submit CTA 走真实 actionV2，委托 CTA 保持真实 start；标题/摘要/工作卡/经历消费正式 copy；E01–E16 增加已读去重与状态文案入口；旧交汇保留真实落库/经历契约但在新回响存在时隐藏旧节点，避免可见重复；短视口增加 44px“展开剧情”；状态门禁同步 additive cursor 形状。再次 full 658/658、crossover 239/239、跨职业到港 10/10、PWA 18/18、profession-state 439/439。
 
