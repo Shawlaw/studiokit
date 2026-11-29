@@ -305,10 +305,11 @@ test('票据 mismatch 拒绝 resume/submit', () => {
   assert.equal(wrongCareer.reason, 'career-mismatch');
 });
 
-test('submit-commission 只接受 active run 的匹配票据', () => {
+test('submit-commission 只接受 active 或 ready-to-submit run 的匹配票据', () => {
   const state = acceptedState();
   const input = { kind: 'submit-commission', commissionId: MEMORY_T1, runId: 'run-0001', ticketId: 'tkt-0001' };
   assert.equal(intent.authorize(input, ctx(state, { continuations: continuations([run()]) })).ok, true);
+  assert.equal(intent.authorize(input, ctx(state, { continuations: continuations([run({ status: 'ready-to-submit' })]) })).ok, true);
   assert.equal(intent.authorize(input, ctx(state, { continuations: continuations([run({ status: 'issued' })]) })).reason, 'run-not-active');
 });
 

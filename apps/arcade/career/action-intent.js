@@ -21,6 +21,7 @@
  *   catalog 与 state.professionProgress 派生，缺失或错配都返回可恢复 reason。
  * - continuations 兼容 commission-core.continuations() 冻结形状：
  *   {ok:true,careerId,runs:[{runId,ticketId,commissionId,gameId,status}]}；也接受裸数组。
+ *   正式 core 只有 issued/active；注入快照的 ready-to-submit 视为可提交的 active。
  *   票据 action 必须命中同一 run 的 career / game / run / ticket。
  *
  * reason 是机器码，不进入玩家文案。所有入口对坏输入 fail closed 且不抛异常。
@@ -431,7 +432,7 @@
     if (!listed.ok) return listed;
     var candidates = listed.runs.filter(function (row) {
       if (!isObject(row) || !validId(row.runId) || !validId(row.ticketId)) return false;
-      if (row.status !== 'issued' && row.status !== 'active') return false;
+      if (row.status !== 'issued' && row.status !== 'active' && row.status !== 'ready-to-submit') return false;
       if (row.careerId !== undefined && row.careerId !== null && row.careerId !== careerId) return false;
       if (intent.runId && row.runId !== intent.runId) return false;
       if (intent.ticketId && row.ticketId !== intent.ticketId) return false;
@@ -592,7 +593,7 @@
         });
         if (intent.kind === 'resume-commission') return allowed(liveIntent);
         if (intent.kind === 'submit-commission') {
-          if (run.status !== 'active') return fail('run-not-active');
+          if (run.status !== 'active' && run.status !== 'ready-to-submit') return fail('run-not-active');
           return allowed(liveIntent);
         }
         return fail('unknown-kind');
