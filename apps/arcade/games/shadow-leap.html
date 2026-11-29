@@ -1077,14 +1077,14 @@
           /* 职业 run：不写 progress/Scores，也不假装已记录。 */
           recordSaved = true;
         } else if (!recordSaved) {
-          rec = A.Progress.recordPlay('shadow-leap', score); if (rec) high = rec.high;
+          rec = A.Progress.recordPlay('shadow-leap', score, quit ? { detail: '主动收工' } : undefined); if (rec) high = rec.high;
           recordSaved = true;
           dom.hudHigh.textContent = String(Math.max(high, score));
         }
         loop.pause();
         ui.show({
           result: '回看影林',
-          title: careerLocked ? '本趟收工' : '坠落',
+          title: careerLocked ? '本趟收工' : (quit ? '主动收工' : '坠落'),
           text: careerLocked
             ? `<span class="ac-score">${score}m</span>` +
               '探索高度 · 这趟结果回旧港核对' +
@@ -1102,9 +1102,9 @@
         pauseUi.sync(); syncJoyTools();
       }
 
-      /* 职业 run 的「结束本局」：与真实坠落共用同一结算出口（不写本机档）。 */
-      function endCareerRun() {
-        if (state !== 'playing' && state !== 'paused') return false;
+      function endRun() {
+        if (state !== 'paused') return false;
+        ui.hide();
         gameOver({ quit: true });
         return true;
       }
@@ -1127,7 +1127,10 @@
           /* 0.17 职业委托：不谎称“局内进度已保存”，只给戏内目标 + 本趟不落本机档说明。 */
           paused.text = '影子停住了。<br/>' + escText(careerGoalText() || '') + '<br/>这一趟不写入本机进度。';
           paused.btn2 = '结束本局';
-          paused.onBtn2 = endCareerRun;
+          paused.onBtn2 = endRun;
+        } else {
+          paused.btn2 = '结束本局并记录';
+          paused.onBtn2 = endRun;
         }
         ui.show(paused);
         pauseUi.sync(); syncJoyTools(); syncHud();

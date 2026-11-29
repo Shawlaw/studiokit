@@ -364,13 +364,13 @@
           /* 桥已在别处结算本 run（刷新/重复出口）：只更新 UI，不再发一次结算。 */
           careerSettled = { ok: false, reason: 'run-not-active' };
           careerGoalDone = true;
-          if (state === 'over') showCareerResult();
+          if (state === 'over' && !overviewReveal) showCareerResult();
           return;
         }
         if (!career || typeof career.finish !== 'function') {
           careerSettled = { ok: false, reason: 'bridge-unavailable' };
           careerGoalDone = true;
-          if (state === 'over') showCareerResult();
+          if (state === 'over' && !overviewReveal) showCareerResult();
           return;
         }
         careerSettled = { pending: true };
@@ -381,19 +381,19 @@
         } catch (err) {
           careerSettled = { ok: false, reason: 'finish-threw' };
           careerGoalDone = true;
-          if (state === 'over') showCareerResult();
+          if (state === 'over' && !overviewReveal) showCareerResult();
           return;
         }
         Promise.resolve(promise)
           .then((result) => {
             careerSettled = summarizeCareerResult(result);
             careerGoalDone = true;
-            if (state === 'over') showCareerResult();
+            if (state === 'over' && !overviewReveal) showCareerResult();
           })
           .catch(() => {
             careerSettled = { ok: false, reason: 'finish-error' };
             careerGoalDone = true;
-            if (state === 'over') showCareerResult();
+            if (state === 'over' && !overviewReveal) showCareerResult();
           });
       }
 
@@ -439,17 +439,13 @@
         syncJoyTools();
       }
 
-      /* 玩家主动收工（仅职业 run 的暂停弹层）：自然结束本局并如实结算。 */
-      function endCareerSession() {
-        if (!careerLocked || state === 'over' || careerSettled) return false;
-        careerQuitRequested = true;
-        try {
-          loop.resume();
-        } catch (err) {
-          /* ignore */
-        }
-        finishRun('收工回看', '最终得分');
-        return true;
+      function endSession() {
+        if (state !== 'paused' || mode !== 'classic') return;
+        drop = null;
+        pendHasBox = false;
+        ui.hide();
+        loop.resume();
+        finishRun('收工回看', '最终得分', true);
       }
 
       /* ===== 摆动难度曲线（本轮按人类计时能力重新标定） =====
@@ -815,9 +811,10 @@
         pauseUi.sync(); syncJoyTools();
       }
 
-      function finishRun(title, subtitle) {
+      function finishRun(title, subtitle, endedManually = false) {
         if (state === 'over') return;
         state = 'over';
+        careerQuitRequested = careerLocked && endedManually;
         A.Sfx.play('over');
         autosave.clear();
         /* 0.17 职业 run：三个出口（倒塌 / 箱子完全落空 / 收工）共用同一职业结算；
@@ -854,7 +851,7 @@
             onBtn: showStart,
             result: '回看塔身',
           });
-          if (career && mode === 'classic') career.finish({ mode: 'classic', outcome: 'lost', stats: { score, floors: floorsReached } });
+          if (career && mode === 'classic') career.finish({ mode: 'classic', outcome: endedManually ? 'quit' : 'lost', stats: { score, floors: floorsReached } });
           pauseUi.sync(); syncJoyTools();
         };
         revealThen(showResult);
@@ -876,7 +873,7 @@
           title: '已暂停',
           text: careerLocked
             ? (careerGoal
-              ? '吊臂停住了。<br/>' + careerGoalLine() + '<br/>已稳 ' + careerStableCommits + ' 层' + (careerGoal.atLeast ? '（目标 ' + careerGoal.atLeast + ' 层）' : '')
+              ? '吊臂停住了。<br/>' + careerGoalLine() + '<br/>已稳 ' + careerStableCommits + ' 层' + (careerGoal.atLeast ? '（目标 ' + careerGoal.atLeast + ' 层）' : '') + '<br/>返回旧港可继续委托，从地基重新搭起。'
               : '吊臂停住了。<br/>这一趟不写入本机存档，离开后从「开始游戏」重新来过。')
             : '吊臂停住了。<br/>局内进度已保存，可以随时离开。',
           btn: '继续',
@@ -885,11 +882,11 @@
         if (mode === 'challenge') {
           opts.btn2 = '退出挑战';
           opts.onBtn2 = exitToChallengeSelect;
-        } else if (careerLocked && !careerSettled && !careerGoalDone) {
-          /* 0.17 职业 run 才有的收工出口：稳定层达标后不必等塔倒就能交差。 */
+        } else {
           opts.btn2 = '结束本局';
-          opts.onBtn2 = endCareerSession;
+          opts.onBtn2 = endSession;
         }
+        dom.ovBtn2.disabled = false;
         ui.show(opts);
         pauseUi.sync(); syncJoyTools();
       }

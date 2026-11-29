@@ -199,6 +199,7 @@
     worldWorkContent: null,
     contentRequested: false,
     contentPromise: null,
+    careerContentLoaded: false,
     commissionRun: null,
     commissionEvents: [],
     commissionSeq: 0,
@@ -1114,6 +1115,7 @@
         C5: internal.c05 || null,
       };
       if (internal.itemsContent) api.items = clone(internal.itemsContent);
+      internal.careerContentLoaded = true;
       if (commissionModule()) configureCommissionContent();
       configureCareerModules();
     });
@@ -1202,10 +1204,12 @@
     var mod = commissionModule();
     if (!mod || typeof mod.configure !== 'function') return mod;
     if (internal.commissionConfigured) return mod;
-    if (!internal.commissionContent) return mod;
+    /* Wait for world-work metadata before locking the commission configuration. */
+    if (!internal.careerContentLoaded || !internal.commissionContent || !internal.registryContent) return mod;
     try {
       var result = mod.configure({
         content: internal.commissionContent,
+        catalog: internal.registryContent,
         arcadeBase: api.gameId ? '../' : internal.base || './',
         worldWorkIds: internal.worldWorkContent && Array.isArray(internal.worldWorkContent.commissionIds)
           ? internal.worldWorkContent.commissionIds.slice() : [],
@@ -2641,8 +2645,10 @@
   }
 
   function openInvitation(extra) {
-    return ensureLazyModule('invitation').then(function (mod) {
+    return Promise.all([ensureLazyModule('invitation'), ensureLazyModule('commission'), loadCareerContent()]).then(function (modules) {
+      var mod = modules[0];
       if (!mod || typeof mod.open !== 'function') return { ok: false, reason: 'invitation-unavailable' };
+      configureCommissionContent();
       return mod.open(uiContext(isObject(extra) ? extra : {}));
     }).catch(function () { return { ok: false, reason: 'invitation-error' }; });
   }
@@ -3701,10 +3707,11 @@
   }
 
   function buildOverlayTarget(overlay) {
+    var panel = overlay.querySelector('.overlay-panel');
     return {
-      host: overlay,
+      host: panel || overlay,
       placement: 'overlay',
-      anchor: findOverlayAnchor(overlay),
+      anchor: panel ? null : findOverlayAnchor(overlay),
     };
   }
 

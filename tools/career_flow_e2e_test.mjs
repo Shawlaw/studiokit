@@ -760,19 +760,15 @@ async function readAcceptInvitationCalls(cdp) {
   })()`);
 }
 
-/** 0.22 核心 gate 的 catalog 只能由 configure 注入；测试只补真实目录，不伪造状态。 */
-async function configureCommissionCatalog(cdp, label) {
-  const configured = await cdp.evaluate(`(async () => {
+/** Warm the normal read path, then check the configuration without injecting a test catalog. */
+async function checkCommissionCatalog(cdp, label) {
+  const result = await cdp.evaluate(`(async () => {
     const api = window.ArcadeCareer;
-    if (!api || typeof api.careerView !== 'function') return { ok: false, reason: 'bridge-unavailable' };
-    try { await api.careerView({ surface: 'work' }); } catch (err) { /* ignore */ }
-    if (!api.commission || typeof api.commission.configure !== 'function') return { ok: false, reason: 'commission-unavailable' };
-    const returned = api.commission.configure({ catalog: ${JSON.stringify(CAREER_CATALOG_FIXTURE)} });
-    const result = returned && typeof returned.then === 'function' ? await returned : returned;
-    return { ok: !!(result && result.ok === true), result: result };
+    await api.careerView({ surface: 'work' });
+    const listing = await api.commission?.listAvailable({ ensure: false });
+    return { ok: listing?.ok === true, reason: listing?.reason, count: listing?.commissions?.length };
   })()`);
-  requireFeature('CATALOG ' + label + ' 真实 commission-core 目录已配置', configured.ok === true, J(configured));
-  return configured;
+  requireFeature('CATALOG ' + label + ' 正式加载的真实委托目录可读', result?.ok || result?.reason === 'no-career', J(result));
 }
 
 /** 纯函数：由只读快照推导章节旗标、证据（含来源游戏）与已清委托。 */
@@ -1329,7 +1325,7 @@ async function phaseDiscovery(cdp, gameId) {
   /* 首页已用真实点击打开游戏，再加载同一页的原生玩法钩子。 */
   await go(cdp, gameUrl(gameId), 'origin-game-hook');
   await waitBridge(cdp, 'origin-game-hook');
-  await configureCommissionCatalog(cdp, gameId + '-origin');
+  await checkCommissionCatalog(cdp, gameId + '-origin');
   const snapshot0 = await readOnlyState(cdp);
   requireFeature('NEW ' + gameId + ' 独立新档无生涯身份', snapshot0?.ok === false && snapshot0.reason === 'no-career', J(snapshot0));
 
@@ -1408,8 +1404,8 @@ async function runHallLetterFocusFallback(cdp) {
     await api.db.ensureCareer({ originGameId: 'pendulum-tower' });
     const state = api.state();
     const at = new Date().toISOString();
-    state.stage = 'LOCAL';
-    state.portSeenAt = at;
+    state.stage = 'GLIMPSED';
+    state.portSeenAt = null;
     state.firstSourceGame = 'pendulum-tower';
     state.firstClueId = 'CL-pendulum-tower';
     state.clues = { 'CL-pendulum-tower': { sourceGame: 'pendulum-tower', seenAt: at, openedAt: null } };
@@ -1420,15 +1416,39 @@ async function runHallLetterFocusFallback(cdp) {
   const entry = '[data-letter-entry]:not([hidden]) button[data-letter-label]';
   const mailbox = '[data-career-panel="mailbox"]';
   await cdp.waitFor(`!!document.querySelector(${J(entry)})`);
-  await pressVisible(cdp, entry, '打开已入港后的未读来信');
+  const unread = await pressVisible(cdp, entry, '打开已有生涯身份的未读来信');
+  gate('HOME 已建档时仍提示真正未读的来信', unread.text === '旧港有一封来信');
   await cdp.waitFor(`!!document.querySelector(${J(mailbox + ' .ac-career-ui__letter')})`);
-  await pressVisible(cdp, mailbox + ' [data-action^="defer-"]', '关闭已入港后的来信');
+  await pressVisible(cdp, mailbox + ' [data-action^="defer-"]', '关闭已读来信');
+  const saved = await cdp.evaluate('ArcadeCareer.db.readHubEntry()');
+  gate('HOME 读信后生涯身份与待投递的旧信同时保存在档案中', saved?.started === true && saved.followUpLetter === true);
   await cdp.waitFor(`document.querySelector('[data-letter-entry]').hidden && document.activeElement.matches('[data-career-entry]')`, { timeout: 10000 });
-  gate('HOME 已入港未读来信关闭后隐藏入口并把焦点落到旧港生涯', true);
+  gate('HOME 关闭已读来信后仅保留旧港生涯并恢复焦点', true);
+  await cdp.send('Page.reload');
+  await cdp.waitFor(`!window.ArcadeCareer?.openHubCareerPanel && !document.querySelector('[data-career-entry]').hidden`);
+  gate('HOME 刷新后续读旧港来信入口仍隐藏', await cdp.evaluate(`document.querySelector('[data-letter-entry]').hidden`));
   await checkConsole(cdp, 'hall-letter-focus');
 }
 
-async function runTowerLetterRevisit(cdp) {
+async function checkTowerOverlaySpacing(cdp, label, actions) {
+  for (const [width, height, mobile] of [[320, 568, true], [375, 667, true], [390, 844, true], [430, 932, true], [1280, 800, false]]) {
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, mobile, deviceScaleFactor: 1 });
+    const layout = await cdp.evaluate(`(() => {
+      const panel = document.querySelector('.overlay-panel');
+      const rects = ${J(actions)}.map(selector => panel.querySelector(selector).getBoundingClientRect());
+      return {
+        panelCentered: Math.abs(panel.getBoundingClientRect().left + panel.getBoundingClientRect().right - innerWidth) < 2,
+        buttonsVisible: rects.every(rect => rect.width >= 44 && rect.height >= 44 && rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight),
+        gaps: rects.slice(1).map((rect, index) => Math.round(rect.top - rects[index].bottom)),
+      };
+    })()`);
+    gate('TOWER-OVERLAY ' + label + ' ' + width + 'px 居中、热区和间距一致',
+      layout.panelCentered && layout.buttonsVisible && layout.gaps.every((gap) => gap === 8), J(layout));
+  }
+  await cdp.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, mobile: true, deviceScaleFactor: 1 });
+}
+
+async function runTowerLetterRevisit(cdp, browser, newPage) {
   await go(cdp, gameUrl('pendulum-tower'), 'tower-letter');
   await waitBridge(cdp, 'tower-letter');
   await startOverlay(cdp, '层塔经典');
@@ -1436,7 +1456,29 @@ async function runTowerLetterRevisit(cdp) {
     ensure(await cdp.evaluate('__arcadeTest.releaseWhenTowerAligned(0, 8)'), '层塔未能释放第 ' + floor + ' 箱');
     await cdp.waitFor(`__arcadeTest.info().floorsReached === ${floor}`);
   }
-  ensure(await cdp.evaluate('__arcadeTest.releaseWhenTowerAligned(80, 3)'), '层塔未能落空结算');
+  const score = await cdp.evaluate('__arcadeTest.info().score');
+  const primary = '[data-ov-btn]';
+  const fullscreen = '[data-fullscreen-inline]';
+  await pressVisible(cdp, '[data-pause]', '暂停经典层塔');
+  const share = '[data-share-inline]';
+  await checkTowerOverlaySpacing(cdp, '暂停', [primary, '[data-ov-btn2]', fullscreen, share]);
+  const finish = await pressVisible(cdp, '[data-ov-btn2]', '主动结束经典层塔');
+  await cdp.waitFor(`document.querySelector('[data-ov-title]').textContent === '收工回看'`);
+  gate('TOWER-CLASSIC 暂停收工记录已有分数和两层', finish.text === '结束本局' &&
+    await cdp.evaluate(`(() => {
+      const scores = Arcade.Scores.list({ gameId: 'pendulum-tower', mode: 'classic' });
+      const info = __arcadeTest.info();
+      return scores.length === 1 && scores[0].score === ${score} && info.floorsReached === 2;
+    })()`));
+  await cdp.waitFor(`!!document.querySelector('.overlay-panel [data-career-clue] button')`);
+  gate('TOWER-LETTER 结算面板底部只显示低强调来信入口', await cdp.evaluate(`(() => {
+    const row = document.querySelector('.overlay-panel > [data-career-clue]');
+    const button = row?.querySelector('button');
+    return row?.parentElement.lastElementChild === row && button?.innerText.trim() === '箱缝滑出的验收单' &&
+      parseFloat(getComputedStyle(button).fontSize) <= 12;
+  })()`));
+  await cdp.waitFor(`!document.querySelector('[data-overlay].is-fresh')`);
+  await checkTowerOverlaySpacing(cdp, '结算', ['[data-ov-review]', primary, fullscreen, share, '[data-career-clue] button']);
   const mailbox = '[data-career-panel="mailbox"]';
   const letter = mailbox + ' .ac-career-ui__letter';
   await pressVisible(cdp, '[data-career-clue="CL-pendulum-tower"] button', '层塔结算字条');
@@ -1483,13 +1525,38 @@ async function runTowerLetterRevisit(cdp) {
   await cdp.waitFor(`!!document.querySelector(${J(letter)})`, { timeout: 15000 });
   gate('TOWER-LETTER 旧 ?careerLetter=1 深链复用同一封新版字条',
     await cdp.text(letter + ' .ac-career-letter__body') === body && await cdp.text(letter + ' .ac-career-letter__sender') === sender);
-  await pressVisible(cdp, mailbox + ' [data-action^="defer-"]', '关闭深链字条');
+  await pressVisible(cdp, mailbox + ' [data-action="accept-invitation"]', '收下层塔邀请');
+  await pressVisible(cdp, mailbox + ' [data-action="invitation-port"]', '从层塔来信首次到港');
+  const firstWorkTitle = '[data-career-panel="arrival"] .ac-career-ui__story-work-title';
+  await cdp.waitFor(`!!document.querySelector(${J(firstWorkTitle)})`);
+  gate('TOWER-LETTER 首单显示通用工作正式标题', await cdp.text(firstWorkTitle) === '旧仓码货');
+  await pressVisible(cdp, '[data-career-panel="arrival"] [data-action="start-first-commission"]', '从首次到港接下层塔首单');
+  await cdp.waitFor(`new URL(location.href).searchParams.has('career')`, { timeout: 5000 }).catch(async (err) => {
+    gate('TOWER-LETTER 正常按需加载时可从首次到港接单', false, await cdp.text('[data-career-panel="arrival"] [role="status"]'));
+    throw err;
+  });
+  await cdp.waitFor(`window.ArcadeCareer?.isCommissionRun() && !!document.querySelector('[data-career-goal]')`);
+  gate('TOWER-LETTER 正常按需加载时可从首次到港接单', true);
   await checkConsole(cdp, 'tower-letter');
+  const run = await cdp.evaluate('window.ArcadeCareer.commissionRun');
+  await pressVisible(cdp, primary, '开始层塔委托');
+  const reopened = await resumeFromNewTab(cdp, run, browser, newPage);
+  await startOverlay(reopened, '续玩层塔委托');
+  for (let floor = 1; floor <= 4; floor += 1) {
+    ensure(await reopened.evaluate('__arcadeTest.releaseWhenTowerAligned(0, 8)'), '层塔未能释放第 ' + floor + ' 箱');
+    await reopened.waitFor(`__arcadeTest.careerInfo().stableFloors === ${floor}`);
+  }
+  await pressVisible(reopened, '[data-pause]', '暂停层塔委托');
+  await pressVisible(reopened, '[data-ov-btn2]', '达标后主动交单');
+  const receipt = await waitReceipt(reopened, run.ticketId);
+  gate('TOWER-CAREER 续用原票、码稳四层并主动收工后收到委托报酬', receipt?.state === 'success', J(receipt?.state));
+  gate('TOWER-CAREER 生涯结算与经典积分隔离', await reopened.evaluate(`Arcade.Scores.list({ gameId: 'pendulum-tower' }).length === 1`));
+  await checkConsole(reopened, 'tower-commission');
 }
 
 async function phaseInvitationAndArrival(cdp, gameId) {
   step('phase:invitation-and-arrival');
-  await configureCommissionCatalog(cdp, gameId + '-invitation');
+  await checkCommissionCatalog(cdp, gameId + '-invitation');
   const actions = await cdp.evaluate(`Array.from(document.querySelectorAll('[data-career-panel="mailbox"] button[data-action]'))
     .filter(button => button.getClientRects().length).map(button => button.dataset.action)`);
   gate('LETTER 新版字条提供接受和暂缓邀请', J(actions) === J(['accept-invitation', 'defer-invitation']), J(actions));
@@ -1850,7 +1917,7 @@ async function verifyOriginArrival(cdp, gameId) {
     J({ expected, arrival: arrivalText.slice(0, 400) }));
   await go(cdp, gameUrl(gameId), 'arrival-origin-' + gameId);
   await waitBridge(cdp, 'arrival-origin-' + gameId, true);
-  await configureCommissionCatalog(cdp, 'arrival-origin-' + gameId);
+  await checkCommissionCatalog(cdp, 'arrival-origin-' + gameId);
   await openPort(cdp, 'arrival-origin-' + gameId);
   const recommendation = await readPortRecommendation(cdp);
   gate('PORT ' + gameId + ' 港口首页把真实 nextAction 推荐委托渲染为可见可点卡片',
@@ -1887,7 +1954,7 @@ async function verifyOriginArrival(cdp, gameId) {
   /* 后续首单仍从统一港口继续；回到测试页并显式打开港口，不接委托。 */
   await go(cdp, gameUrl('pendulum-tower'), 'arrival-return-' + gameId);
   await waitBridge(cdp, 'arrival-return-' + gameId, true);
-  await configureCommissionCatalog(cdp, 'arrival-return-' + gameId);
+  await checkCommissionCatalog(cdp, 'arrival-return-' + gameId);
   await openPort(cdp, 'arrival-return-' + gameId);
 }
 
@@ -1973,11 +2040,9 @@ async function checkPortArrivalCompact(cdp) {
 
 async function acceptRecommended(cdp, commissionId, label, { enableHook = true, resumeTicket = null } = {}) {
   step('accept:' + label);
-  /* 0.23 港口首页只有一个真实故事主动作：id=port-story-<commissionId>，点击走
-     startPortCommission → 真实 commission.start。0.22 告示板的「继续这张单」文案、
-     [data-town-action="start"][data-commission-id] 钩子已移除；续单语义改由
-     commission-core 复用 DB live run 的票据断言（下方 ticket 断言）保证，仍然必须玩家显式点击。 */
-  const selector = `[data-career-panel="town"] [id=${J('port-story-' + commissionId)}]`;
+  const storyAction = `[data-career-panel="town"] [id=${J('port-story-' + commissionId)}]`;
+  const continuation = `[data-career-panel="town"] [data-port-continuation=${J(commissionId)}]`;
+  const selector = resumeTicket ? `${continuation}, ${storyAction}` : storyAction;
   await cdp.waitFor(`!!document.querySelector(${J(selector)})`, { timeout: 15000 });
   /* 目标游戏由 commissionId 前缀决定；据此等待精确的游戏页 pathname，
      避免只靠 /games/ 前缀在旧文档或别的游戏页上误命中。 */
@@ -1994,7 +2059,7 @@ async function acceptRecommended(cdp, commissionId, label, { enableHook = true, 
     const r = b.getBoundingClientRect();
     return {
       ok: true,
-      commissionId: b.id.slice('port-story-'.length),
+      commissionId: b.dataset.portContinuation || b.id.slice('port-story-'.length),
       nextId: next && next.commissionId || null,
       nextLabel: next && next.label || '',
       text: (b.textContent || '').trim(),
@@ -2004,8 +2069,8 @@ async function acceptRecommended(cdp, commissionId, label, { enableHook = true, 
     };
   })()`);
   requireFeature('ACCEPT ' + label + ' 港口故事卡显示真实投影对应的可接委托',
-    clicked.ok && clicked.commissionId === commissionId && clicked.nextId === commissionId &&
-      clicked.visible && clicked.disabled === false && clicked.h >= 44 && clicked.text === clicked.nextLabel,
+    clicked.ok && clicked.commissionId === commissionId && clicked.visible && clicked.disabled === false && clicked.h >= 44 &&
+      (resumeTicket ? clicked.text.startsWith('继续') : clicked.nextId === commissionId && clicked.text === clicked.nextLabel),
     J({ clicked, beforeHref, resumeTicket }));
   await pressVisible(cdp, selector, label + ' 港口故事卡动作');
   /* 接新单要签新票；首次续单必须保留关闭标签前的原票。 */
@@ -2023,7 +2088,7 @@ async function acceptRecommended(cdp, commissionId, label, { enableHook = true, 
       (resumeTicket ? landedTicket === resumeTicket : landedTicket !== beforeTicket),
     J({ beforeHref, beforeTicket, landed, landedTicket, resumeTicket }));
   await waitBridge(cdp, label + '-game', false);
-  await configureCommissionCatalog(cdp, label + '-game');
+  await checkCommissionCatalog(cdp, label + '-game');
   const runExpr = 'window.ArcadeCareer?.commissionRun';
   await cdp.waitFor(`(() => { const r = ${runExpr}; return !!(r && r.ticketId); })()`, { timeout: 20000 });
   const run = await cdp.evaluate(runExpr);
@@ -2035,7 +2100,7 @@ async function acceptRecommended(cdp, commissionId, label, { enableHook = true, 
     const hookUrl = gameUrl(targetGameId, { career: ticketId });
     await go(cdp, hookUrl, label + '-hook-reopen');
     await waitBridge(cdp, label + '-game-hook');
-    await configureCommissionCatalog(cdp, label + '-hook');
+    await checkCommissionCatalog(cdp, label + '-hook');
     await cdp.waitFor(`(() => { const t = window.__arcadeCareerTest; return !!(t && t.commissionRun && t.commissionRun()); })()`, { timeout: 15000 });
     const reopened = await cdp.evaluate('window.__arcadeCareerTest.commissionRun()');
     gate('ACCEPT ' + label + ' 同 ticket 重新打开测试钩子（不重建票据）',
@@ -2079,8 +2144,7 @@ async function resumeFromNewTab(cdp, run, browser, newPage) {
   gate('RESUME 首页可见旧港生涯入口', homeAction.text.includes('旧港生涯'), J(homeAction.text));
   await waitPanel(reopened, 'town');
   await waitBridge(reopened, 'resume-home', false);
-  await configureCommissionCatalog(reopened, 'resume-home');
-  await openPort(reopened, 'resume-home');
+  await reopened.waitFor(`!!document.querySelector('[data-career-panel="town"] .ac-career-ui__panel[data-shell-state="normal"]')`);
   requireFeature('RESUME 港口在首页打开', await reopened.evaluate('location.href') === homeLocation, homeLocation);
   requireFeature('RESUME 进入旧港后仍须显式点击续单', await readBrowserTicket(reopened) === null, '打开港口时不应自动恢复票据');
 
@@ -2454,7 +2518,7 @@ async function runFullFlow(cdp, browser, newPage, campaign, commissions) {
   await cdp.waitFor('!!(window.ArcadeCareer && window.ArcadeCareer.ready)', { timeout: 20000 });
   const endingHasTestApi = await cdp.evaluate('!!(window.__arcadeCareerTest && typeof window.__arcadeCareerTest.commissionRun === "function")');
   await waitBridge(cdp, 'ending-game', endingHasTestApi);
-  await configureCommissionCatalog(cdp, 'ending-game');
+  await checkCommissionCatalog(cdp, 'ending-game');
   const endingRunExpr = endingHasTestApi
     ? '(window.__arcadeCareerTest && typeof window.__arcadeCareerTest.commissionRun === "function" ? window.__arcadeCareerTest.commissionRun() : null)'
     : '(window.ArcadeCareer && window.ArcadeCareer.commissionRun) || null';
@@ -2466,7 +2530,7 @@ async function runFullFlow(cdp, browser, newPage, campaign, commissions) {
     const hookUrl = gameUrl(String(endingGameId).replace(/\.html.*$/, ''), { career: endingTicketId });
     await go(cdp, hookUrl, 'ending-hook-reopen');
     await waitBridge(cdp, 'ending-game-hook');
-    await configureCommissionCatalog(cdp, 'ending-hook');
+    await checkCommissionCatalog(cdp, 'ending-hook');
     await cdp.waitFor(`(() => { const t = window.__arcadeCareerTest; return !!(t && typeof t.commissionRun === 'function' && t.commissionRun()); })()`, { timeout: 15000 });
     endingRun = await cdp.evaluate('(window.__arcadeCareerTest && typeof window.__arcadeCareerTest.commissionRun === "function" ? window.__arcadeCareerTest.commissionRun() : null)');
     gate('C5 同 ticket 重新打开测试钩子（不重建票据）',
@@ -2897,7 +2961,7 @@ async function phaseAcceptSecondProfession(cdp, label) {
   step('xover:accept-b');
   await go(cdp, gameUrl(CROSSOVER_B_GAME), label + '-game');
   await waitBridge(cdp, label + '-game', true);
-  await configureCommissionCatalog(cdp, label + '-game');
+  await checkCommissionCatalog(cdp, label + '-game');
   await startOverlay(cdp, label + '-play');
   const played = await cdp.evaluate('window.__arcadeTest.playToEnd()');
   await cdp.waitFor('!!(window.__arcadeCareerTest.info && window.__arcadeCareerTest.info().finished === true)', { timeout: 30000 });
@@ -3003,7 +3067,7 @@ async function phaseCrossoverSurfaceAndRecordOnce(cdp, newPage) {
   step('xover:surface-and-record');
   await go(cdp, gameUrl('pendulum-tower'), 'xover-reopen-1');
   await waitBridge(cdp, 'xover-reopen-1', true);
-  await configureCommissionCatalog(cdp, 'xover-reopen-1');
+  await checkCommissionCatalog(cdp, 'xover-reopen-1');
   const watched = await watchWorldNarrativeRecords(cdp);
   requireFeature('XOVER 可观测真实落库链路 career-db.applyProfessionEvent/RECORD_STORY_EVENT', watched === true, 'db applyProfessionEvent missing');
   /* 港口「眼下」首次渲染会立刻落库并把事件标为历史；为保证「打开前投影里有该对」
@@ -3066,7 +3130,7 @@ async function phaseCrossoverSurfaceAndRecordOnce(cdp, newPage) {
   const otherTab = await newPage();
   await go(otherTab, gameUrl('pendulum-tower'), 'xover-other-tab');
   await waitBridge(otherTab, 'xover-other-tab', true);
-  await configureCommissionCatalog(otherTab, 'xover-other-tab');
+  await checkCommissionCatalog(otherTab, 'xover-other-tab');
   await watchWorldNarrativeRecords(otherTab);
   await otherTab.evaluate(`(() => {
     const db = window.__arcadeCareerTest.db();
@@ -3133,7 +3197,7 @@ async function phaseCrossoverSurfaceAndRecordOnce(cdp, newPage) {
 
   await go(cdp, gameUrl('pendulum-tower'), 'xover-reopen-3');
   await waitBridge(cdp, 'xover-reopen-3', true);
-  await configureCommissionCatalog(cdp, 'xover-reopen-3');
+  await checkCommissionCatalog(cdp, 'xover-reopen-3');
   await openPort(cdp, 'xover-reopen-3');
   await settlePort(cdp, 'xover-reopen-3');
   const third = await readPortSurface(cdp);
@@ -3607,6 +3671,7 @@ function usage() {
   console.log(`用法：
   node tools/career_flow_e2e_test.mjs --static-only
   node tools/career_flow_e2e_test.mjs
+  node tools/career_flow_e2e_test.mjs --tower-only
   node tools/career_flow_e2e_test.mjs --memory-origin-only
   node tools/career_flow_e2e_test.mjs --crossover-only   # 只跑 0.24 交汇场景（独立 Chrome）
 环境变量：CAREER_FLOW_PORT / CAREER_FLOW_CDP / CHROME_PATH / CAREER_FLOW_QA_DIR
@@ -3621,9 +3686,9 @@ async function main() {
   }
   const memoryOriginOnly = args.includes('--memory-origin-only');
   const crossoverOnly = args.includes('--crossover-only');
-  const unknown = args.filter((arg) => !['--static-only', '--memory-origin-only', '--crossover-only'].includes(arg));
-  if (unknown.length || (memoryOriginOnly && args.includes('--static-only')) ||
-    (crossoverOnly && (args.includes('--static-only') || memoryOriginOnly))) {
+  const towerOnly = args.includes('--tower-only');
+  const modes = ['--static-only', '--memory-origin-only', '--crossover-only', '--tower-only'];
+  if (args.length > 1 || args.some((arg) => !modes.includes(arg))) {
     console.error('参数错误: ' + J(args));
     usage();
     return 2;
@@ -3632,7 +3697,8 @@ async function main() {
 
   console.log('=== StudioKit career flow gate ===');
   console.log('mode: ' + (STATIC_ONLY ? 'static-only'
-    : memoryOriginOnly ? 'memory-flip arrival Chrome'
+    : towerOnly ? 'pendulum-tower Chrome'
+      : memoryOriginOnly ? 'memory-flip arrival Chrome'
       : crossoverOnly ? '0.24 crossover Chrome'
         : 'full Chrome'));
   staticContentChecks();
@@ -3643,15 +3709,12 @@ async function main() {
     try {
       const campaign = readJson('apps/arcade/career/content/campaign.json');
       const commissions = readJson('apps/arcade/career/content/commissions.json').commissions;
-      if (!memoryOriginOnly && !crossoverOnly) {
-        await runBrowserScenario('首页已入港来信关闭回焦', runHallLetterFocusFallback);
-        await runBrowserScenario('层塔暂缓与首页续读来信', runTowerLetterRevisit);
-        await runBrowserScenario('二十一点到研究终局', (cdp, browser, newPage) => runFullFlow(cdp, browser, newPage, campaign, commissions));
-      }
-      if (!crossoverOnly) {
-        await runBrowserScenario('记忆翻牌到港', (cdp) => runOriginToTown(cdp, MEMORY_ORIGIN));
-      }
-      await runBrowserScenario('C2 交汇与经历回读', (cdp, browser, newPage) => runCrossoverScenario(cdp, newPage, campaign, commissions));
+      const allScenarios = !memoryOriginOnly && !crossoverOnly && !towerOnly;
+      if (allScenarios) await runBrowserScenario('首页已入港来信关闭回焦', runHallLetterFocusFallback);
+      if (allScenarios || towerOnly) await runBrowserScenario('层塔来信、首单与续玩', runTowerLetterRevisit);
+      if (allScenarios) await runBrowserScenario('二十一点到研究终局', (cdp, browser, newPage) => runFullFlow(cdp, browser, newPage, campaign, commissions));
+      if (allScenarios || memoryOriginOnly) await runBrowserScenario('记忆翻牌到港', (cdp) => runOriginToTown(cdp, MEMORY_ORIGIN));
+      if (!towerOnly) await runBrowserScenario('C2 交汇与经历回读', (cdp, browser, newPage) => runCrossoverScenario(cdp, newPage, campaign, commissions));
       gate('QA 全程 console error 为零', QA.errors.length === 0, J(QA.errors.slice(0, 5)));
     } finally {
       await new Promise((resolve) => server.close(resolve));

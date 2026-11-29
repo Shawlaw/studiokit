@@ -4,6 +4,13 @@ StudioKit 门户本身没有独立的 semver；以下按仓库里程碑与工具
 
 > 说明：Arcade `0.11.2`–`0.14.0` 的条目于 2026-11-22 依据 [`apps/arcade/CHANGELOG.md`](apps/arcade/CHANGELOG.md) 补齐（本文件当时落后于工具版本），逐条数值与证据以工具 CHANGELOG 与对应 `DESIGN-*.md` 为准。
 
+## Arcade 0.24.3 — 2026-11-29（发布候选）
+
+- 修复层塔首次到港接单和关页后续单；首页不再同时显示「继续旧港来信」与「旧港生涯」。
+- 层塔、黄金矿工、影跃、雪铃、2048 经典局支持主动收工；2048、星海生涯达标可提交委托，星海经典可返航结算。
+- 黄金矿工晋级按钮移出画布，暂停与结算按钮间距统一为 8px。
+- 版本链 0.24.3 / SW `studiokit-arcade-0.24.3-v1`；不新增存储 key / Schema，不改经典玩法。设计见 [`DESIGN-voluntary-end.md`](apps/arcade/DESIGN-voluntary-end.md)，验证见 [`INTEGRATION-0.24.3.md`](docs/arcade-life/INTEGRATION-0.24.3.md)。
+
 ## Arcade 0.24.2 — 2026-11-29（已双端发布）
 
 - 首页「旧港有一封来信 / 继续旧港来信」直接在首页打开新版字条；读信、暂缓和续读不建立生涯身份或接单，关闭后恢复焦点与滚动。

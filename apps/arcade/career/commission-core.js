@@ -1719,6 +1719,8 @@
         }
       }
 
+      if (opts.continueOnly === true) return failure(REASONS.noRun, { commissionId: commissionId, careerId: career.careerId });
+
       /* 未命中任何权威 live run，才执行新接单的 story/world 与职业 gate。 */
       if (!isEnding) {
         if (!stateRead.ok) return failure(stateRead.reason, { commissionId: commissionId, careerId: career.careerId });

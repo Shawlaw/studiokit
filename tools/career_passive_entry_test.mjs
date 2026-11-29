@@ -209,7 +209,7 @@ class StubDocument {
       const attr = /^\[([^\]]+)\]$/.exec(selector);
       const key = attr ? attr[1] : selector;
       const child = new StubNode('div', attr ? { [key]: '' } : { class: key.replace(/^\./, '') });
-      if (key === 'data-hall-version') child.textContent = '0.24.2';
+      if (key === 'data-hall-version') child.textContent = '0.24.3';
       if (key === 'data-manage-note') child.textContent = '游玩记录和局内进度只保存在此浏览器内。';
       if (key === 'data-hall-grid') child.className = 'hall-grid';
       if (key === 'data-sort') {
@@ -364,7 +364,7 @@ function makeArcade(prefs) {
     games,
     prefWrites,
     api: {
-      version: '0.24.2',
+      version: '0.24.3',
       GAMES: games,
       DIFFICULTY_NAMES: { 1: '轻松', 2: '适中', 3: '挑战', 4: '硬核' },
       Prefs: {
@@ -601,6 +601,16 @@ async function run() {
     check('CE-05b 当前档优先于残余旧 C0，点击后进入当前告示板', result.opened?.careerId === 'career-1' && result.syncedId === 'career-1', result);
   }
 
+  /* CE-05f 已有身份时，旧信可保持待投递，首页收起续读入口。 */
+  {
+    const h = await boot({}, {
+      state: { career: { careerId: 'career-1' }, discovery: READ_UNDELIVERED_DISC },
+      profiles: { 'career-1': { careerId: 'career-1' } },
+      balances: { 'career-1': { careerId: 'career-1', credits: 80 } },
+    });
+    check('CE-05f 已有生涯身份且旧信待续读：首页仅显示生涯内容入口', !h.career().hidden && h.letter().hidden, { career: h.career(), letter: h.letter() });
+  }
+
   /* CE-05c 有 C0 和原档，但缺少 career 指针。 */
   {
     const h = await boot({}, {
@@ -687,7 +697,7 @@ async function run() {
     h.windowStub.dispatch('pageshow');
     for (let i = 0; i < 6; i += 1) await new Promise((r) => setTimeout(r, 5));
     check('CE-08 pageshow 后刷新为无线索', h.letter().hidden === true, h.letter());
-    fixture.state.discovery = { stage: 'LOCAL', portSeenAt: '2026-11-25T01:00:00Z', clues: { a: { sourceGame: 'shadow-leap', openedAt: '2026-11-25T00:00:00Z' } } };
+    fixture.state.discovery = READ_UNDELIVERED_DISC;
     fixture.state.career = { careerId: 'career-1' };
     fixture.profiles['career-1'] = { careerId: 'career-1' };
     h.doc.hidden = false;

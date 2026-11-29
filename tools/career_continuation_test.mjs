@@ -447,6 +447,16 @@ async function cc02() {
     return 'ticket=commission-live nonce=DB权威 validate=ok';
   });
 
+  await check('CC-02 过期的继续动作找不到在途委托时不新签票', async () => {
+    const db = createFakeDb({ careerId: CAREER_ID });
+    const storage = createFakeStorage();
+    const { core } = scenario({ db, storage });
+    const result = await core.start({ commissionId: 'memory-flip.T1', careerId: CAREER_ID, continueOnly: true });
+    eq(result.reason, 'no-run', '没有可继续的委托');
+    eq(db.count('createRun'), 0, '不新增 run');
+    eq(storage.getItem(TICKET_KEY), null, '不写票据');
+  });
+
   await check('CC-02c 复用保留原票 nonce/rulesetVersion/contentVersion/startParams/seed/attempt 语义', async () => {
     const original = runRow({
       runId: 'commission-semantics',

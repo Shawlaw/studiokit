@@ -117,9 +117,14 @@ export default {
         }
         const afterCatch = await challengeInfo(cdp);
         ctx.assert(afterCatch.money >= 550, '参考顺序金额未达标：$' + afterCatch.money);
-        const cashout = await cdp.evaluate(`({ visible: !document.querySelector('[data-cashout]').hidden, text: document.querySelector('[data-cashout]').textContent })`);
-        ctx.assert(cashout.visible && cashout.text.indexOf('结算通关') !== -1, '达标后结算按钮缺失：' + JSON.stringify(cashout));
-        await cdp.click('[data-cashout]');
+        await cdp.click('[data-pause]');
+        const cashout = await cdp.evaluate(`(() => {
+          const settle = document.querySelector('[data-ov-btn2]');
+          const exit = document.querySelector('[data-ov-btn3]');
+          return { visible: !settle.hidden, text: settle.textContent, exit: !exit.hidden && exit.textContent };
+        })()`);
+        ctx.assert(cashout.visible && cashout.text === '结算通关' && cashout.exit === '退出挑战', '达标后暂停菜单动作缺失：' + JSON.stringify(cashout));
+        await cdp.click('[data-ov-btn2]');
         await cdp.waitFor('window.__arcadeTest.challengeInfo().state === "cleared"', { timeout: 6000 });
         const cleared = await cdp.evaluate(`({
           info: window.__arcadeTest.challengeInfo(),
@@ -303,16 +308,15 @@ export default {
             }
             const before = t.challengeInfo();
             const money = before.money;
-            const cashout = document.querySelector('[data-cashout]');
-            const ready = cashout && !cashout.hidden;
-            if (ready) cashout.click();
+            document.querySelector('[data-pause]').click();
+            const cashout = document.querySelector('[data-ov-btn2]');
+            if (!cashout.hidden && cashout.textContent === '结算通关') cashout.click();
             const final = t.challengeInfo();
             return {
               started,
               caught,
               failures,
               money,
-              ready,
               state: final.state,
               cleared: final.cleared,
               stageId: final.stageId,

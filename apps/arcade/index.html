@@ -194,7 +194,7 @@
       <p class="hall-career-settings" data-career-settings-entry hidden>
         <a href="games/pendulum-tower.html?careerPanel=settings" data-career-settings-label aria-haspopup="dialog">生涯设置</a>
       </p>
-      <span>v<span data-hall-version>0.24.2</span></span>
+      <span>v<span data-hall-version>0.24.3</span></span>
     </footer>
 
     <dialog class="ac-dialog" data-install-dialog aria-labelledby="install-title">
@@ -1221,9 +1221,10 @@
         const showCareerEntry = started && !archived;
         careerEntry.hidden = !showCareerEntry;
         careerEntryLabel.textContent = '旧港生涯';
-        const hasLetter = !!(career && !archived && (career.unreadLetter || career.followUpLetter));
+        const unreadLetter = career?.unreadLetter === true;
+        const hasLetter = !archived && (unreadLetter || (!started && career?.followUpLetter === true));
         letterEntry.hidden = !hasLetter;
-        letterButton.textContent = career?.unreadLetter ? '旧港有一封来信' : '继续旧港来信';
+        letterButton.textContent = unreadLetter ? '旧港有一封来信' : '继续旧港来信';
         settingsEntry.hidden = !(started || archived);
         settingsLabel.textContent = archived ? '生涯设置（已封存）' : '生涯设置';
         settingsLabel.href = 'games/pendulum-tower.html?careerPanel=settings';

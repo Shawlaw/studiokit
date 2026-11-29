@@ -897,7 +897,7 @@ export async function cleanup(ctx) {}
 - 位置：`commission-core.js` 的 `continuations({ careerId? })`，bridge 同时在 `ctx.commission.continuations` 与 `ctx.careerContinuations`（同一函数）暴露；仅 `?careerTest=1` 下另暴露 `api.careerContinuations` 供测试查询。
 - 形状（成功）：`{ ok: true, careerId: string|null, runs: [{ runId, ticketId, commissionId, gameId, status: 'issued'|'active', issuedAt, startedAt|null }] }`；失败 `{ ok: false, reason, careerId: null, runs: [] }`，绝不把读失败伪装成空列表。
 - 语义：只读 DB `runs`，仅按 `status ∈ {issued, active}` 且 `mode === 'commission'` 过滤（失败 / 放弃 / 结算不算）；`careerId` 缺省时读 `state` store 的生涯指针，指针不存在返回 `{ok:true, careerId:null, runs:[]}`。排序稳定：active 优先 → `issuedAt` 升序 → `runId` 字典序。
-- 边界：不 `ensureCareer`、不 `createRun`、不写 sessionStorage；继续委托必须由玩家显式点击，UI 只用返回的 `commissionId` 调 `commission.start`（复用 DB live run 恢复 ticket）并只用其 `url` 导航。C5 终局 run（`ending.<approach>`）由 UI 按需过滤，本方法不改其语义。
+- 查询只读。折光港「眼下」用返回的 `commissionId` 提供继续入口，显式点击时调用 `commission.start({ commissionId, continueOnly: true })` 并用成功结果的 `url` 导航。核心从数据库恢复在途委托和原票。若另一标签已结算，返回 `no-run`，保留既有数据与票据。C5 终局 run（`ending.<approach>`）从这组入口中过滤。
 - 测试：`tools/career_continuation_test.mjs`。
 ## 22. 0.21 生涯封存 / 完全重置（冻结，向后兼容）
 
@@ -1061,6 +1061,6 @@ ArcadeCareer.setProfessionPaused({ professionId, paused })
 
 ## 24. 首页来信弹窗（0.24.2）
 
-- 首页按现有数据库的来信状态显示「旧港有一封来信」或「继续旧港来信」。点击后按需加载 bridge，并调用 `openHubCareerPanel('letter')`。bridge 重读发现与封存状态，沿用 §21 的线索选择顺序，通过 `openClue()` 记录已读并打开新版字条。
+- 首页按现有数据库的来信状态提示未读来信。「继续旧港来信」只在生涯身份建立前显示。建档后的常驻入口为「旧港生涯」，真正未读的来信仍可在首页打开。点击来信后按需加载 bridge，并调用 `openHubCareerPanel('letter')`。bridge 重读发现与封存状态，沿用 §20.8 的线索选择顺序，通过 `openClue()` 记录已读并打开新版字条。
 - 字条关闭或暂缓后，焦点回到首页的来信按钮；若最新状态已不该显示来信，则回落到仍可见的生涯内容 / 设置入口。接受邀请前只记录读信，接受邀请与接单仍为两个显式动作。已有 `?careerLetter=1` 地址也经同一读信入口打开对应字条。
 - 首页 bridge 注入与生涯样式请求有超时；首页 / 旧深链以 `requireNewUi` 严格门禁，新版组件与两份必需样式全部就绪后才写 `openedAt`，失败允许重试并显示提示。普通游戏页保留旧 UI 降级。封存状态返回明确原因，首页与旧深链都提示先解冻。

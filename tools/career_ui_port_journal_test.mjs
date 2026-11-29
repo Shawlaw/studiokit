@@ -895,6 +895,34 @@ eq('settings unsubscribes exactly once on close', settingsUnsubscribed, 1);
   resumeHarness.ui.town.close();
 }
 
+{
+  const continuationHarness = harness();
+  const starts = [];
+  const commissionId = 'pendulum-tower.T1';
+  continuationHarness.ui.town.open({
+    uiComponents: continuationHarness.components,
+    uiHarbor: continuationHarness.harbor,
+    careerView() { return workView; },
+    commission: {
+      continuations() {
+        return { ok: true, runs: [{ commissionId, status: 'active' }, { commissionId: 'ending.research', status: 'issued' }] };
+      },
+      start(input) { starts.push(input); return { ok: false, reason: 'no-run' }; },
+    },
+  });
+  await settle();
+  const panel = continuationHarness.doc.querySelector('.ac-career-ui__panel');
+  const actions = panel.querySelectorAll('[data-port-continuation]');
+  check('the port shows a live commission outside the story recommendation and waits for an explicit click',
+    actions.length === 1 && text(actions[0]) === '继续「合成通用短差」' && starts.length === 0);
+  actions[0]?.click();
+  await settle();
+  check('a stale continuation uses continueOnly and shows a retry message without navigating',
+    starts[0]?.commissionId === commissionId && starts[0].continueOnly === true &&
+    text(panel.querySelector('[role="status"]')).includes('无法继续') && continuationHarness.navigated.length === 0);
+  continuationHarness.ui.town.close();
+}
+
 if (failures.length) {
   console.error('FAILED ' + failures.length + ': ' + failures.join('; '));
   process.exit(1);

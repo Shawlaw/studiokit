@@ -46,8 +46,8 @@ async function main() {
     })()`);
     assert(home.cards >= 2, 'home cards=' + home.cards);
     assert(home.href.indexOf('apps/arcade') !== -1, 'arcade card not clickable: ' + JSON.stringify(home));
-    assert(home.version.indexOf('0.24.2') !== -1, 'arcade version missing on home card');
-    record('门户街机厅卡片可点击且版本 0.24.2', true);
+    assert(home.version.indexOf('0.24.3') !== -1, 'arcade version missing on home card');
+    record('门户街机厅卡片可点击且版本 0.24.3', true);
 
     /* ---------- GitHub Pages 项目子路径：shell 返回链接 ---------- */
     await cdp.navigate(base + '/studiokit/apps/arcade/games/star-raid.html');
@@ -68,10 +68,10 @@ async function main() {
       cards: document.querySelectorAll('.hall-card').length,
       runs: window.Arcade && Arcade.RunSave.count()
     })`);
-    assert(hallInfo.version === '0.24.2', 'version is ' + hallInfo.version);
+    assert(hallInfo.version === '0.24.3', 'version is ' + hallInfo.version);
     assert(hallInfo.games === 16, 'game count is ' + hallInfo.games);
     assert(hallInfo.cards === 16, 'card count is ' + hallInfo.cards);
-    record('中心页 16 款游戏与版本 0.24.2', true);
+    record('中心页 16 款游戏与版本 0.24.3', true);
 
     await cdp.evaluate(`(() => { const i = document.querySelector('[data-search]'); i.value = '雪铃'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
     await sleep(120);
@@ -1178,17 +1178,38 @@ async function main() {
     assert(goldFirst.tnt === 0, 'gold level 1 should have no TNT');
     assert(goldFirst.totalValue >= goldFirst.target * 1.25, 'gold level 1 value infeasible: ' + JSON.stringify(goldFirst));
     await cdp.evaluate(`window.__arcadeTest.setMoney(${goldFirst.target})`);
-    const cashVisible = await cdp.evaluate(`!document.querySelector('[data-cashout]').hidden`);
-    assert(cashVisible, 'gold cashout button not shown');
-    const cashLayout = await cdp.evaluate(`(() => {
-      const c = document.querySelector('[data-cashout]').getBoundingClientRect();
-      const t = document.querySelector('[data-toolbelt]').getBoundingClientRect();
-      const s = document.querySelector('.stage-box').getBoundingClientRect();
-      return { cashBottom: Math.round(c.bottom), toolTop: Math.round(t.top), w: Math.round(c.width), stageW: Math.round(s.width) };
+    const formerCashout = await cdp.evaluate(`(() => {
+      const stage = document.querySelector('.stage-box').getBoundingClientRect();
+      const x = stage.left + stage.width / 2;
+      const y = stage.bottom - 118;
+      return { x, y, hitsCanvas: document.elementFromPoint(x, y)?.matches('.game-canvas') };
     })()`);
-    assert(cashLayout.cashBottom <= cashLayout.toolTop + 1 && cashLayout.w <= cashLayout.stageW, 'gold cashout overlaps toolbelt: ' + JSON.stringify(cashLayout));
+    assert(formerCashout.hitsCanvas, 'gold cashout overlaps the active play area');
+    const { x, y } = formerCashout;
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'left', clickCount: 1, x, y });
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'left', clickCount: 1, x, y });
+    await cdp.waitFor(`__arcadeTest.info().clawState !== 'swing'`);
+    assert(await cdp.evaluate('__arcadeTest.info().level') === 1, 'touching the canvas advanced the level');
+    await cdp.waitFor(`__arcadeTest.info().clawState === 'swing'`);
+    await cdp.evaluate(`__arcadeTest.setMoney(${goldFirst.target})`);
+    await cdp.click('[data-pause]');
+    for (const [width, height, mobile] of [[320, 568, true], [375, 667, true], [390, 844, true], [430, 932, true], [1280, 800, false]]) {
+      await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile });
+      const cashLayout = await cdp.evaluate(`(() => {
+        const buttons = [...document.querySelectorAll('.overlay-panel > button:not([hidden])')];
+        const rects = buttons.map(button => button.getBoundingClientRect());
+        const visible = rects.every(rect => rect.height >= 44 && rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight);
+        const spaced = rects.slice(1).every((rect, i) => Math.abs(rect.top - rects[i].bottom - 8) < 1);
+        return { labels: buttons.slice(0, 3).map(button => button.textContent), visible, spaced };
+      })()`);
+      assert(cashLayout.labels.join('/') === '继续/提前进入下一关/结束本局并记录' && cashLayout.visible && cashLayout.spaced,
+        width + 'px gold pause actions overlap or are unavailable: ' + JSON.stringify(cashLayout));
+    }
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
     await cdp.screenshot('gold-cashout.png');
-    await cdp.click('[data-cashout]');
+    const timeAtCashout = await cdp.evaluate('__arcadeTest.info().timeLeft');
+    await cdp.click('[data-ov-btn2]');
+    assert(await cdp.evaluate('__arcadeTest.info().money') === goldFirst.target + Math.floor(timeAtCashout * 4), 'gold cashout did not award the original time bonus');
     await sleep(300);
     const goldSecond = await cdp.evaluate(`window.__arcadeTest.info()`);
     assert(goldSecond.level === 2 && goldSecond.swing === 380, 'gold level 2 spec wrong: ' + JSON.stringify(goldSecond));
@@ -1200,7 +1221,8 @@ async function main() {
       'gold level 2 tool grants wrong: ' + JSON.stringify(goldSecond.tools)
     );
     await cdp.evaluate(`window.__arcadeTest.setMoney(${goldSecond.target})`);
-    await cdp.click('[data-cashout]');
+    await cdp.click('[data-pause]');
+    await cdp.click('[data-ov-btn2]');
     await sleep(300);
     const goldThird = await cdp.evaluate(`window.__arcadeTest.info()`);
     assert(goldThird.level === 3 && goldThird.target - goldThird.money === 1350, 'gold cashout chain leak: ' + JSON.stringify(goldThird));
@@ -1236,13 +1258,33 @@ async function main() {
     /* 瞄准线按秒扣费后余额可能带小数；提前结算进入下一关时目标必须仍为整数。 */
     const fractionalStart = await cdp.evaluate(`__arcadeTest.info()`);
     await cdp.evaluate(`__arcadeTest.setMoney(${fractionalStart.target} + 0.37)`);
-    await cdp.evaluate(`document.querySelector('[data-cashout]').click()`);
+    await cdp.click('[data-pause]');
+    await cdp.click('[data-ov-btn2]');
     await sleep(260);
     const roundedTarget = await cdp.evaluate(`({ info: __arcadeTest.info(), hud: document.querySelector('[data-hud-target]').textContent })`);
     assert(Number.isInteger(roundedTarget.info.target), 'gold target kept decimals: ' + JSON.stringify(roundedTarget));
     assert(roundedTarget.info.target === Math.floor(roundedTarget.info.money) + roundedTarget.info.spec.target, 'gold target increment drifted: ' + JSON.stringify(roundedTarget));
     assert(roundedTarget.hud === '$' + roundedTarget.info.target, 'gold target HUD not integer: ' + JSON.stringify(roundedTarget));
-    record('黄金矿工 前 2 关无炸药/价值保底/提前结算/道具补给/炸药不可锁定/目标取整', true);
+    record('黄金矿工 暂停菜单提前晋级、旧按钮位置仍可放钩、四档窄屏和桌面、提前奖励及目标取整', true);
+
+    /* 主动收工只记已入账金额，即使正夹着矿物也不提前入账。 */
+    const goldBeforeEnd = await cdp.evaluate(`(() => {
+      const before = __arcadeTest.info();
+      __arcadeTest.setMoney(before.target);
+      if (!__arcadeTest.grabFirst(null, 620)) throw new Error('missing item to hold');
+      return { level: before.level, amount: before.target, scores: Arcade.Scores.list({ gameId: 'gold-miner' }).length };
+    })()`);
+    await cdp.click('[data-pause]');
+    assert(await cdp.text('[data-ov-btn2]') === '结束本局并记录' &&
+      await cdp.evaluate(`__arcadeTest.info().holding !== null && document.querySelector('[data-ov-btn3]').hidden`), 'gold allowed early advance with an uncollected item');
+    await cdp.evaluate(`(() => { const end = document.querySelector('[data-ov-btn2]'); end.click(); end.click(); })()`);
+    const goldEnded = await cdp.evaluate(`(() => {
+      const scores = Arcade.Scores.list({ gameId: 'gold-miner', mode: 'classic' });
+      return { count: scores.length, last: scores[0], saved: !!Arcade.RunSave.get('gold-miner'), title: document.querySelector('[data-ov-title]').textContent };
+    })()`);
+    assert(goldEnded.title === '主动收工' && goldEnded.count === goldBeforeEnd.scores + 1 && goldEnded.last.score === goldBeforeEnd.amount &&
+      goldEnded.last.level === goldBeforeEnd.level && !goldEnded.saved, 'gold voluntary settlement is wrong: ' + JSON.stringify(goldEnded));
+    record('黄金矿工 主动收工只记已入账金额和当前关数，并且只记一次', true);
 
     /* ---------- 黄金矿工：夹中物品跟随钩爪（渲染不再重复原物） ---------- */
     await cdp.evaluate(`Arcade.RunSave.clear('gold-miner')`);
@@ -2844,7 +2886,7 @@ async function main() {
       version: window.Arcade && Arcade.version,
       title: document.title
     })`);
-    assert(offlineHall.cards === 16 && offlineHall.version === '0.24.2', 'offline hall failed: ' + JSON.stringify(offlineHall));
+    assert(offlineHall.cards === 16 && offlineHall.version === '0.24.3', 'offline hall failed: ' + JSON.stringify(offlineHall));
     const offlineStatus = await cdp.evaluate(`(async () => {
       try {
         await Arcade.Offline.register();
@@ -2866,7 +2908,7 @@ async function main() {
       overlay: !!document.querySelector('[data-overlay]'),
       version: window.Arcade && window.Arcade.version
     })`);
-    assert(offlineGame.hasArcade && offlineGame.overlay && offlineGame.version === '0.24.2', 'offline game failed: ' + JSON.stringify(offlineGame));
+    assert(offlineGame.hasArcade && offlineGame.overlay && offlineGame.version === '0.24.3', 'offline game failed: ' + JSON.stringify(offlineGame));
     await cdp.navigate(base + '/apps/arcade/games/not-preloaded.html');
     const offlineMissing = await cdp.text('body');
     assert(offlineMissing && offlineMissing.includes('还没有预载'), 'offline missing page: ' + String(offlineMissing).slice(0, 120));

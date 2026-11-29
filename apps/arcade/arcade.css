@@ -323,9 +323,6 @@ body.has-subhud .stage-box {
 }
 .overlay.is-result .ac-review-fab[hidden] { display: none; }
 .overlay.is-result .ac-btn-review {
-  display: block;
-  width: 100%;
-  margin: 8px 0 0;
   border-color: var(--ac-line);
   background: transparent;
   color: var(--ac-muted);
@@ -336,10 +333,13 @@ body.has-subhud .stage-box {
 .overlay:not(.is-result) .ac-btn-review { display: none; }
 
 .overlay-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
   text-align: center;
   padding: 26px 26px 24px;
   margin: 0 16px;
-  max-width: 340px;
+  width: min(340px, calc(100% - 32px));
   max-height: calc(100% - 16px);
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
@@ -349,8 +349,13 @@ body.has-subhud .stage-box {
   box-shadow: 0 14px 38px rgba(0, 0, 0, 0.5);
 }
 .overlay-panel [hidden] { display: none !important; }
+.overlay-panel > * { flex-shrink: 0; }
+.overlay .overlay-panel > button {
+  width: 100%;
+  margin: 0;
+}
 .overlay-panel h2 {
-  margin: 0 0 6px;
+  margin: 0;
   font-size: 22px;
   color: var(--ac-ink);
 }
@@ -403,23 +408,6 @@ body.has-subhud .stage-box {
   margin-left: 8px;
 }
 .ac-btn-secondary:hover { color: var(--ac-ink); border-color: var(--ac-accent); filter: none; }
-/* 达标提示贴在画布内、道具条上方，避免固定定位在窄屏挡住道具。 */
-.ac-cashout {
-  position: absolute;
-  left: 50%;
-  right: auto;
-  bottom: 96px;
-  transform: translateX(-50%);
-  z-index: 2;
-  width: auto;
-  min-height: 44px;
-  padding: 8px 16px;
-  font-size: 13px;
-  letter-spacing: 0.5px;
-  white-space: nowrap;
-  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
-}
-.ac-cashout[hidden] { display: none; }
 
 .game-hint {
   margin: 0;
@@ -1284,7 +1272,6 @@ body.has-subhud .stage-box {
 @media (max-width: 420px) {
   .ac-icon-btn { padding: 4px 6px; }
   .overlay-panel { padding: 22px 18px 20px; }
-  .overlay-panel .ac-btn-secondary { display: block; margin: 8px auto 0; }
   .hall-pt-cell { padding: 8px 10px; }
   .hall-pt-cell strong { font-size: 14px; }
   .hall-pt-daily { gap: 3px; padding: 8px 4px 6px; }
@@ -1322,7 +1309,6 @@ body.has-subhud .stage-box {
   .overlay-panel h2 { font-size: 18px; }
   .overlay-panel p { font-size: 12px; line-height: 1.5; margin-bottom: 10px; }
   .overlay-panel .ac-btn { font-size: 13px; padding: 8px 16px; }
-  .overlay-panel .ac-btn-secondary { margin-top: 6px; }
   .overlay.is-result .ac-review-fab { min-width: 80px; min-height: 44px; font-size: 12px; top: 6px; right: 6px; }
   .stage-box {
     height: min(
@@ -1459,10 +1445,6 @@ body.arcade-immersive .stage-box {
 
 body.arcade-immersive .overlay-panel {
   max-width: min(360px, 86vw);
-}
-
-body.arcade-immersive .ac-cashout {
-  bottom: calc(96px + env(safe-area-inset-bottom));
 }
 
 body.arcade-immersive .touch-pad {
@@ -2201,23 +2183,18 @@ body.has-game-tools .road-pad.has-thumb-pause { grid-template-columns: repeat(4,
   body.arcade-body .game-page .overlay.is-reviewing { padding: 0; }
   body.arcade-body.has-overlay .stage-box { z-index: 6; }
   body.arcade-body .game-page .overlay-panel {
-    display: flex;
-    flex-direction: column;
     width: min(440px, 100%);
-    max-width: none;
     max-height: calc(100dvh - var(--studiokit-shellbar-h, 0px) - 64px - env(safe-area-inset-top, 0px));
     margin: 0 auto;
     padding: 18px 16px 14px;
     overflow: hidden;
   }
-  body.arcade-body .game-page .overlay-panel > * { flex-shrink: 0; }
   body.arcade-body .game-page .overlay-panel > [data-ov-text] {
     flex-shrink: 1;
     min-height: 0;
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
   }
-  body.arcade-body .game-page .overlay-panel > .ac-btn { width: 100%; }
   body.arcade-body .game-page .overlay.is-result .ac-review-fab {
     top: calc(var(--studiokit-shellbar-h, 0px) + 58px + env(safe-area-inset-top, 0px));
   }

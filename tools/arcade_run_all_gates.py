@@ -5,8 +5,8 @@ Profiles (see tools/README-gates.md):
   static  - validation, build, every pure-Node gate, 96 --static, flow --static-only.
             No Chrome is launched; the only subprocesses are python/node.
   release - static plus a serial critical Chrome set (smoke, isolation, gameplay
-            base, mobile, PWA, full first-flight flow, affected 96 games).
-  full    - the historical complete gate list, unchanged and strictly serial.
+            base, voluntary endings, mobile, PWA, first-flight flow, affected 96 games).
+  full    - the complete gate list, including new regression gates, strictly serial.
 
 Defaults are backward compatible: no flags means ``--profile full``. Environment
 variables can override the fixed high ports to avoid collisions with interactive
@@ -59,7 +59,7 @@ def _env(name, fallback):
 
 
 def gates():
-    """Return the gate registry in the historical full-run order."""
+    """Return the gate registry in full-run order."""
     return [
         _gate('validate_site', [sys.executable, '-X', 'utf8', 'tools/validate_site.py']),
         _gate('build_site', [sys.executable, '-X', 'utf8', 'tools/build_site.py']),
@@ -151,6 +151,14 @@ def gates():
         _gate('smoke', ['node', 'tools/arcade_smoke.mjs'], {
             'ARCADE_SMOKE_PORT': _env('ARCADE_SMOKE_PORT', '8821'),
             'ARCADE_CDP_PORT': _env('ARCADE_CDP_PORT', '9421'),
+        }, kind=CHROME, profiles=P_CHROME_RELEASE),
+        _gate('voluntary_end', ['node', 'tools/arcade_voluntary_end_test.mjs'], {
+            'ARCADE_END_PORT': _env('ARCADE_END_PORT', '8828'),
+            'ARCADE_END_CDP_PORT': _env('ARCADE_END_CDP_PORT', '9428'),
+        }, kind=CHROME, profiles=P_CHROME_RELEASE),
+        _gate('career_active_submit', ['node', 'tools/career_active_submit_test.mjs'], {
+            'ARCADE_SUBMIT_PORT': _env('ARCADE_SUBMIT_PORT', '8829'),
+            'ARCADE_SUBMIT_CDP_PORT': _env('ARCADE_SUBMIT_CDP_PORT', '9429'),
         }, kind=CHROME, profiles=P_CHROME_RELEASE),
         _gate('zen_scores', ['node', 'tools/arcade_zen_scores_test.mjs'], {
             'ARCADE_ZEN_SCORES_PORT': _env('ARCADE_ZEN_SCORES_PORT', '8822'),
@@ -322,7 +330,7 @@ def main(argv=None):
         epilog=('Profiles:\n'
                 '  static   validation, build, pure Node gates, 96 --static, flow --static-only\n'
                 '  release  static + serial critical Chrome set (not the full set)\n'
-                '  full     complete historical gate set, strictly serial (default)\n\n'
+                '  full     complete current gate set, strictly serial (default)\n\n'
                 'A JSON summary is printed after PROFILE SUMMARY with real timings.'),
     )
     parser.add_argument('--profile', choices=('static', 'release', 'full'), default='full',
@@ -348,7 +356,7 @@ def main(argv=None):
     started = time.monotonic()
     results = []
     if profile == 'full':
-        # full keeps the exact historical serial order, including interleaved
+        # full keeps the complete serial order, including interleaved
         # static gates, so the combined list is executed as-is.
         serial = [(gate['label'], args_for(gate, profile), gate['env'], gate['attempts'])
                   for gate in enabled]

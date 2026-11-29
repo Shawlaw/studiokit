@@ -116,6 +116,7 @@
             <p data-ov-text>摆钩挖金</p>
             <button type="button" class="ac-btn" data-ov-btn>开始游戏</button>
             <button type="button" class="ac-btn ac-btn-secondary" data-ov-btn2 hidden>重新开始</button>
+            <button type="button" class="ac-btn ac-btn-secondary" data-ov-btn3 hidden></button>
           </div>
         </div>
         <div class="toolbelt" data-toolbelt aria-label="道具（快捷键 1 / 2 / 3 / 4）">
@@ -141,13 +142,12 @@
           </button>
           <button type="button" class="ac-thumb-pause" data-thumb-pause aria-label="暂停游戏">⏸</button>
         </div>
-        <button type="button" class="ac-btn ac-cashout" data-cashout hidden>达标 · 立即进入下一关</button>
         <span class="ac-challenge-hud" data-ch-hud hidden></span>
         <p class="ac-challenge-tip" data-ch-tip hidden></p>
         <div class="challenge-select" data-ch-panel hidden role="region" aria-label="挑战 6 关"></div>
       </div>
     </div>
-    <p class="game-hint">看准角度点击 / 空格放钩 · 第一关摆速较慢，逐关加快 · 达标可提前结算 · 重物拉得慢 · 别碰炸药 · 道具 1/2/3/4 · P / Esc 暂停</p>
+    <p class="game-hint">看准角度点击 / 空格放钩 · 第一关摆速较慢，逐关加快 · 达标可暂停结算 · 重物拉得慢 · 别碰炸药 · 道具 1/2/3/4 · P / Esc 暂停</p>
   </main>
   <script>
     (() => {
@@ -205,6 +205,7 @@
         ovText: document.querySelector('[data-ov-text]'),
         ovBtn: document.querySelector('[data-ov-btn]'),
         ovBtn2: document.querySelector('[data-ov-btn2]'),
+        ovBtn3: document.querySelector('[data-ov-btn3]'),
         hudScore: document.querySelector('[data-hud-score]'),
         hudHigh: document.querySelector('[data-hud-high]'),
         hudTarget: document.querySelector('[data-hud-target]'),
@@ -212,7 +213,6 @@
         hudTime: document.querySelector('[data-hud-time]'),
         pause: document.querySelector('[data-pause]'),
         mute: document.querySelector('[data-mute]'),
-        cashout: document.querySelector('[data-cashout]'),
         toolbelt: document.querySelector('[data-toolbelt]'),
         toolAim: document.querySelector('[data-tool="aim"]'),
         toolTime: document.querySelector('[data-tool="time"]'),
@@ -496,7 +496,6 @@
           onBtn: showStart,
         });
         pauseUi.sync();
-        syncCashout();
       }
       /* 职业结算：只走 bridge/commission-core 的独立收据，且只提交一次。 */
       function emitCareerFinish(wonRun) {
@@ -543,7 +542,6 @@
         loop.pause();
         A.Sfx.play('perfect');
         syncTools();
-        syncCashout();
         careerLastWon = true;
         showCareerResult(true);
         emitCareerFinish(true);
@@ -652,7 +650,6 @@
         if (dom.chHud) dom.chHud.hidden = !active;
         if (dom.chTip) dom.chTip.hidden = !active || chTipTimer <= 0;
         if (dom.toolbelt) dom.toolbelt.classList.toggle('is-challenge', !!active);
-        syncCashout();
       }
       function syncChallengeHud(force) {
         if (!dom.chHud || !chStage || mode !== 'challenge') return;
@@ -773,7 +770,6 @@
         });
         pauseUi.sync();
         syncTools();
-        syncCashout();
         return true;
       }
       function challengeClear() {
@@ -785,7 +781,6 @@
         A.Sfx.play('perfect');
         autosave.clear();
         loop.pause();
-        syncCashout();
         const next = nextChallengeStage();
         ui.show({
           result: '回看矿场',
@@ -857,7 +852,6 @@
           aimLineActive,
           tntCount: items.filter((o) => o.type === 'tnt').length,
           /* 0.10.0 防剧透：运行时不再投影 content.referenceCatchOrder；夹具侧仍可读取。 */
-          cashoutVisible: !dom.cashout.hidden,
           panelVisible: !!(dom.chPanel && !dom.chPanel.hidden),
         };
       }
@@ -1093,7 +1087,6 @@
         clawOpen = 1;
         A.Sfx.play('perfect');
         syncTools();
-        syncCashout();
         autosave.saveNow();
         return true;
       }
@@ -1234,7 +1227,6 @@
         dom.hudTarget.textContent = '$' + target;
         dom.hudLevel.textContent = mode === 'challenge' && chStage ? 'C' + pad2(chStage.stageNumber || 0) : String(level);
         syncTimerHud();
-        syncCashout();
       }
 
       let lastHudTime = -1;
@@ -1245,10 +1237,8 @@
         dom.hudTime.textContent = String(shown);
       }
 
-      function syncCashout() {
-        const canCashout = state === 'playing' && !timeUp && clawState === 'swing' && money >= target;
-        dom.cashout.hidden = !canCashout;
-        dom.cashout.textContent = mode === 'challenge' ? '达标 · 结算通关' : '达标 · 立即进入下一关';
+      function canCashOutEarly() {
+        return !timeUp && clawState === 'swing' && money >= target;
       }
 
       function startGame() {
@@ -1269,7 +1259,6 @@
         ui.hide();
         loop.resume();
         pauseUi.sync();
-        syncCashout();
         syncCareerGoalLine();
         autosave.saveNow();
       }
@@ -1280,10 +1269,9 @@
         ui.hide();
         loop.resume({ gate: true });
         pauseUi.sync();
-        syncCashout();
       }
 
-      function gameOver() {
+      function gameOver(endedManually = false) {
         if (state === 'over') return;
         state = 'over';
         aimArmed = false;
@@ -1300,29 +1288,29 @@
           showCareerResult(false);
           emitCareerFinish(false);
           pauseUi.sync();
-          syncCashout();
           return;
         }
         let rec = null;
         if (!recordSaved) {
-          rec = A.Progress.recordPlay('gold-miner', total); if (rec) high = rec.high;
+          const meta = endedManually ? { level, detail: '主动收工' } : undefined;
+          rec = A.Progress.recordPlay('gold-miner', total, meta);
+          if (rec) high = rec.high;
           recordSaved = true;
           dom.hudHigh.textContent = String(Math.max(high, total));
         }
         loop.pause();
         ui.show({
           result: '回看矿场',
-          title: '收工',
+          title: endedManually ? '主动收工' : '收工',
           text:
             `<span class="ac-score">$${total}</span>` +
             (rec && rec.isNewHigh ? '<span class="ac-newhigh">★ 新纪录</span><br/>' : '') +
-            `第 ${level} 关 · 目标 $${target} 未达成 · 最高 $${Math.max(high, total)}`,
+            `第 ${level} 关 · ${endedManually ? '累计入账' : '目标 $' + target + ' 未达成'} · 最高 $${Math.max(high, total)}`,
           btn: '再来一局',
           onBtn: showStart,
         });
-        if (career && mode === 'classic') career.finish({ mode: 'classic', outcome: 'lost', stats: { money: total, target } });
+        if (career && mode === 'classic') career.finish({ mode: 'classic', outcome: endedManually ? 'quit' : 'lost', stats: { money: total, target } });
         pauseUi.sync();
-        syncCashout();
       }
 
       function nextLevel() {
@@ -1371,8 +1359,9 @@
       }
 
       function cashOut() {
-        if (state !== 'playing' || timeUp || clawState !== 'swing' || money < target) return;
+        if (state !== 'paused' || !canCashOutEarly()) return;
         if (mode === 'challenge') {
+          ui.hide();
           challengeClear();
           return;
         }
@@ -1389,7 +1378,14 @@
         });
         A.Sfx.play('bell', 5);
         nextLevel();
+        resumeGame();
         autosave.saveNow();
+      }
+
+      function endClassicRun() {
+        if (state !== 'paused' || mode !== 'classic' || careerLocked) return;
+        ui.hide();
+        gameOver(true);
       }
 
       function pauseByUser() {
@@ -1400,34 +1396,34 @@
         aimTarget = null;
         syncTools();
         autosave.saveNow();
+        const opts = { title: '已暂停', btn: '继续', onBtn: resumeGame };
+        let exitLabel = '结束本局并记录';
+        let exit = endClassicRun;
         if (mode === 'challenge') {
-          ui.show({
-            title: '已暂停 · 挑战 ' + (chStage ? 'C' + pad2(chStage.stageNumber || 0) : ''),
-            text: challengeLabel(chStage) + '<br/>进度已保存，可以随时离开。',
-            btn: '继续',
-            onBtn: resumeGame,
-            btn2: '退出挑战',
-            onBtn2: showChallengePanel,
-          });
+          opts.title += ' · 挑战 ' + (chStage ? 'C' + pad2(chStage.stageNumber || 0) : '');
+          opts.text = challengeLabel(chStage) + '<br/>进度已保存，可以随时离开。';
+          exitLabel = '退出挑战';
+          exit = showChallengePanel;
         } else if (careerLocked) {
-          /* 0.17 职业 run：不写局内档，也不谎称“已保存”；只给戏内目标与真实出口。 */
           const goal = careerGoalDone ? '' : careerGoalText();
-          ui.show({
-            title: '已暂停',
-            text: '矿场午休。<br/>' + (goal ? careerEsc(goal) + '<br/>' : '') + '本局不写入本机成绩；进度只在这一局里。',
-            btn: '继续',
-            onBtn: resumeGame,
-          });
+          opts.text = '矿场午休。<br/>' + (goal ? careerEsc(goal) + '<br/>' : '') + '本局不写入本机成绩，进度只在这一局里。';
+          exitLabel = '';
+          exit = null;
         } else {
-          ui.show({
-            title: '已暂停',
-            text: '矿场午休。<br/>局内进度已保存，可以随时离开。',
-            btn: '继续',
-            onBtn: resumeGame,
-          });
+          opts.text = '矿场午休。<br/>局内进度已保存，可以随时离开。';
+          if (holding) opts.text += '<br/>收工只记录已入账的金额。';
         }
+        if (canCashOutEarly()) {
+          opts.btn2 = mode === 'challenge' ? '结算通关' : '提前进入下一关';
+          opts.onBtn2 = cashOut;
+          opts.btn3 = exitLabel;
+          opts.onBtn3 = exit;
+        } else {
+          opts.btn2 = exitLabel;
+          opts.onBtn2 = exit;
+        }
+        ui.show(opts);
         pauseUi.sync();
-        syncCashout();
       }
 
       function showStart() {
@@ -1444,7 +1440,7 @@
           title: '黄金矿工',
           text:
             '摆钩挖金：限时内赚到目标金额。<br/>第一关摆速较慢，之后逐关加速<br/>' +
-            '限量道具：🎯 指哪打哪 · ⏳ 加时 · 💪 强力绞盘<br/>达标后可点击下方按钮提前进入下一关' +
+            '限量道具：🎯 指哪打哪 · ⏳ 加时 · 💪 强力绞盘<br/>达标后可在暂停菜单提前进入下一关' +
             (careerGoal ? '<br/>' + careerEsc(careerGoal) : '') +
             careerNotice,
           btn: '开始游戏',
@@ -1459,7 +1455,6 @@
         if (clawState !== 'swing' || timeUp) return;
         clawAngle = pend.angle;
         clawState = 'extend';
-        syncCashout();
         A.Sfx.play('jump');
       }
 
@@ -1496,7 +1491,6 @@
         holding = null;
         aimTarget = null;
         clawState = 'retract';
-        syncCashout();
       }
 
       /* 回到摆动状态时兜底：接近垂直且几乎无角速度时补一点起步能量。 */
@@ -1568,7 +1562,6 @@
           big: item.value >= 300,
         });
         A.Sfx.play('hit');
-        syncCashout();
         autosave.saveNow();
       }
 
@@ -1707,7 +1700,6 @@
           spaceWasDown = false;
           state = 'playing';
           syncHud();
-          syncCashout();
           setChallengeChrome(isChallenge);
           syncChallengeHud(true);
           return true;
@@ -1767,7 +1759,6 @@
           if (!timeUp) {
             /* 进入结算宽限：禁止新放钩/道具，允许当前伸出/回收完成并 cashIn 后再判胜负。 */
             timeUp = true;
-            syncCashout();
           }
         }
         syncTimerHud();
@@ -2183,6 +2174,11 @@
           font: 'bold 15px system-ui',
           color: urgent ? (Math.floor(timeLeft * 4) % 2 === 0 ? '#ff8f86' : '#ffd0c8') : '#f6ead0',
         });
+        if (state === 'playing' && canCashOutEarly()) {
+          A.draw.label(ctx, '已达标 · 暂停可提前结算', W - 12, 42, {
+            align: 'right', font: 'bold 12px system-ui', color: '#7ff0a4',
+          });
+        }
         /* 时间到结算宽限：常显提示，直到本次回收完成并判定胜负。 */
         if (timeUp) {
           ctx.fillStyle = 'rgba(7, 11, 22, 0.86)';
@@ -2211,7 +2207,6 @@
         isPlaying: () => state === 'playing',
         isPaused: () => state === 'paused',
       });
-      dom.cashout.addEventListener('click', cashOut);
       if (dom.chPanel) {
         dom.chPanel.addEventListener('click', (event) => {
           const target = event.target instanceof Element ? event.target : null;
@@ -2278,7 +2273,6 @@
               swing: pend.gravity,
               spec: levelSpec(level),
               holding: holding ? holding.type : null,
-              cashoutHidden: dom.cashout.hidden,
               timeUp,
               clawState,
               angle: pend.angle,
@@ -2341,12 +2335,10 @@
           setMoney(value) {
             money = Math.max(0, Number(value) || 0);
             syncHud();
-            syncCashout();
           },
           clearItems() {
             items = [];
             holding = null;
-            syncCashout();
             return true;
           },
           addGold(x, y) {
@@ -2360,7 +2352,6 @@
               weight: t.weight,
               wob: 0,
             });
-            syncCashout();
             return true;
           },
           refillTools() {
@@ -2474,7 +2465,6 @@
               setChallengeChrome(mode === 'challenge');
               syncTools();
               syncHud();
-              syncCashout();
               syncChallengeHud(true);
               if (snapshot.state === 'playing' || snapshot.state === 'paused') autosave.saveNow();
               else autosave.clear();
@@ -2595,7 +2585,6 @@
             timeLeft = clamp(Number(seconds) || 0, 0, cap);
             if (timeLeft > 0) timeUp = false;
             syncTimerHud();
-            syncCashout();
             return timeLeft;
           },
           /* ---------- 0.9 挑战模式钩子（契约 INTEGRATION-CONTRACT §5） ---------- */

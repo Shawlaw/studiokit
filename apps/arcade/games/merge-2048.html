@@ -220,6 +220,7 @@
       const CAREER_GAME_ID = 'merge-2048';
       const HINT_CLASSIC = dom.gameHint ? dom.gameHint.textContent : '';
       let careerLocked = false;
+      let careerFinishCalled = false;
 
       function readCareerTicketParam() {
         try {
@@ -272,6 +273,26 @@
         if (!goal) return '';
         const target = goal.minValue ? goal.minValue.value : goal.atLeast;
         return '委托：' + (goal.title || goal.summary) + (target ? ' · 目标 ' + target : '');
+      }
+
+      /* 暂停页只根据 bridge 已接收的真实委托事件判定目标；不从当前棋盘/最高分反推。
+         复用 commission-core 的同一校验口径，撤销后仍保留已达成事实，且不写任何存储。 */
+      function careerGoalReached() {
+        const run = readCareerRun();
+        if (!run || !run.commission || !career || !career.core || !career.commission) return false;
+        if (typeof career.core.validateCommission !== 'function' || typeof career.commission.getState !== 'function') return false;
+        try {
+          const eventState = career.commission.getState(run.ticketId);
+          if (!eventState || !Array.isArray(eventState.events)) return false;
+          const check = career.core.validateCommission(run.commission, eventState.events, {
+            mode: 'commission',
+            gameId: CAREER_GAME_ID,
+            stats: { score, moves, bestTile: bestTile() },
+          });
+          return !!(check && check.ok);
+        } catch (err) {
+          return false;
+        }
       }
 
       function escHtml(value) {
@@ -371,6 +392,7 @@
         tools.upgrade = TOOL_START.upgrade;
         armedTool = null;
         recordSaved = false;
+        careerFinishCalled = false;
         lastBest = 0;
         spawnTile();
         spawnTile();
@@ -405,18 +427,29 @@
       }
 
       /* 最终结束才写一次记录：胜利弹层不记录，继续挑战后棋盘满 / 用户主动收工才落库。 */
-      function recordFinalPlay() {
+      function recordFinalPlay(endedManually) {
         if (recordSaved) return null;
         /* 0.17 职业委托 run：不写 progress/Scores/Playtime 轮次，也不假装已记录。 */
         if (careerLocked) {
           recordSaved = true;
           return null;
         }
-        const rec = A.Progress.recordPlay('merge-2048', score);
+        const rec = A.Progress.recordPlay('merge-2048', score, endedManually ? { detail: '主动收工' } : undefined);
         if (rec) high = rec.high;
         recordSaved = true;
         dom.hudHigh.textContent = String(Math.max(A.Progress.get('merge-2048').high, score));
         return rec;
+      }
+
+      function finishCareerOnce(win, stop) {
+        if (!career || mode !== 'classic' || careerFinishCalled || (careerLocked && !readCareerRun())) return;
+        careerFinishCalled = true;
+        const outcome = win || (careerLocked && careerGoalReached()) ? 'won' : stop ? 'quit' : 'lost';
+        try {
+          career.finish({ mode: 'classic', outcome, stats: { score, moves, bestTile: bestTile() } });
+        } catch (err) {
+          /* 生涯 fail-open：经典结算与本页回看不受影响。 */
+        }
       }
 
       function continueAfterWin() {
@@ -443,9 +476,9 @@
         if (!winPopup) autosave.clear();
         A.Sfx.play(win ? 'perfect' : 'over');
         let rec = null;
-        if (!winPopup) rec = recordFinalPlay();
+        if (!winPopup) rec = recordFinalPlay(stop);
         loop.pause();
-        const title = winPopup ? '2048 达成！' : stop ? '本局结束' : '棋盘满了';
+        const title = winPopup ? '2048 达成！' : stop ? '主动收工' : '棋盘满了';
         /* 0.17 委托 run：不声称“成绩已记录”，只说结果回旧港核对（不伪造结算）。 */
         const recordLine = careerLocked ? '本趟结果回旧港核对' : '本局成绩已记录一次';
         const text = winPopup
@@ -465,14 +498,24 @@
           /* 直接点「再来一局」= 主动收下本局成绩：只记录一次后回模式选择。 */
           options.btn2 = '再来一局';
           options.onBtn2 = () => {
-            recordFinalPlay();
+            recordFinalPlay(true);
             autosave.clear();
+            finishCareerOnce(true, true);
             showStart();
           };
         }
         ui.show(options);
-        if (career && mode === 'classic') career.finish({ mode: 'classic', outcome: stop ? 'quit' : win ? 'won' : 'lost', stats: { score, moves, bestTile: bestTile() } });
+        /* 胜利弹层仍可继续同一局：不提前结算生涯/发现，也不消费委托 ticket。
+           只有真正结束才调用一次；职业 ticket 已在别处结算时不再误入经典发现。 */
+        if (!winPopup) finishCareerOnce(win, stop);
         pauseUi.sync();
+      }
+
+      function endClassicRun() {
+        if (state !== 'paused' || mode !== 'classic') return;
+        /* 重新显示结算层以沿用共享 overlay 的防误触窗口。 */
+        ui.hide();
+        finish(false, { stop: true });
       }
 
       function pauseByUser() {
@@ -488,10 +531,10 @@
         if (mode === 'challenge') {
           paused.btn2 = '退出挑战';
           paused.onBtn2 = exitChallenge;
-        } else if (won && !recordSaved) {
-          /* 首次 2048 胜利后继续挑战：允许用户主动收工，本局成绩此时才记录一次。 */
-          paused.btn2 = careerLocked ? '结束本局' : '结束本局并记录';
-          paused.onBtn2 = () => finish(false, { stop: true });
+        } else {
+          /* 经典随时按当前棋盘/分数收工；生涯始终可结束，达标后明确提交委托。 */
+          paused.btn2 = careerLocked ? (careerGoalReached() ? '提交委托' : '结束本局') : '结束本局并记录';
+          paused.onBtn2 = endClassicRun;
         }
         ui.show(paused);
         pauseUi.sync();
@@ -1531,7 +1574,38 @@
                 '胜利弹层直接再来一局只记录一次且为最终分',
                 JSON.stringify({ plays: restarted.plays, scores: restarted.scores.length })
               );
-              /* D. 0.10.0 C06 目标文案口径「最多 N 步，参考 M 步」；M 从 content.win.referenceSteps 动态读取。 */
+              /* D. 胜利后继续：暂停可主动收工，按终局分数只记录一次，旧回调重复触发不再计数。 */
+              startGame();
+              const activeBase = { plays: progressPlays(), scores: scoreRecords().length };
+              api.setBoard(nearWinBoard);
+              move('left');
+              dom.ovBtn.click();
+              pauseByUser();
+              const activeExitLabel = dom.ovBtn2.textContent;
+              const activeExitAgain = dom.ovBtn2.onclick;
+              dom.ovBtn2.click();
+              activeExitAgain();
+              const activeEnded = { state: state, plays: progressPlays(), scores: scoreRecords(), run: A.RunSave.get('merge-2048') };
+              check(activeExitLabel === '结束本局并记录', '胜利后继续的暂停页提供主动结算', activeExitLabel);
+              check(
+                activeEnded.state === 'over' && activeEnded.plays === activeBase.plays + 1 && activeEnded.scores.length === activeBase.scores + 1 &&
+                activeEnded.scores.some((record) => record.score === 4096 && record.detail === '主动收工') && activeEnded.run == null,
+                '胜利后继续主动结算只记录终局分数一次并清局内档',
+                JSON.stringify({ state: activeEnded.state, plays: activeEnded.plays, scores: activeEnded.scores.length, run: activeEnded.run })
+              );
+              /* E. 未达成 2048 的普通经典局也随时可结束并记录。 */
+              startGame();
+              const earlyBase = { plays: progressPlays(), scores: scoreRecords().length };
+              pauseByUser();
+              check(dom.ovBtn2.textContent === '结束本局并记录' && !dom.ovBtn2.hidden, '未达成目标的经典暂停页也提供主动结算', dom.ovBtn2.textContent);
+              dom.ovBtn2.click();
+              check(
+                state === 'over' && progressPlays() === earlyBase.plays + 1 && scoreRecords().length === earlyBase.scores + 1 &&
+                scoreRecords().some((record) => record.score === 0 && record.detail === '主动收工') && A.RunSave.get('merge-2048') == null,
+                '普通经典局主动结算只加一轮并清局内档',
+                JSON.stringify({ state: state, plays: progressPlays(), scores: scoreRecords().length })
+              );
+              /* F. 0.10.0 C06 目标文案口径「最多 N 步，参考 M 步」；M 从 content.win.referenceSteps 动态读取。 */
               const stages = challengeStagesData();
               const c06 = stages.filter((stage) => stage.stageNumber === 6)[0];
               if (!c06) {

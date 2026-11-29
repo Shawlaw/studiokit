@@ -605,6 +605,7 @@
   function createPortState() {
     return {
       views: Object.create(null),
+      continuations: null,
       tab: 'home',
       expanded: Object.create(null),
       phase: 'normal',
@@ -889,12 +890,13 @@
     }).catch(() => { /* 下次打开可重试，失败不会展示未落库的交汇。 */ });
   }
 
-  function portStoryProps(context, view) {
+  function portStoryProps(context, view, continuations, status) {
     const narrative = portNarrativeOf(context);
     const story = view && isObject(view.story) ? view.story : {};
     const next = isObject(story.nextAction) ? story.nextAction : null;
     const nextId = idText(next && next.commissionId);
     const row = portFindCommission(view, nextId);
+    const continuing = !!continuations[nextId];
     const commission = commissionOf(context);
     const alternative = portAlternativeTexts(story);
     const title = cleanText(narrative.storyTitle) || cleanText(next && next.label) || cleanText(row && row.title);
@@ -908,9 +910,9 @@
       ? null
       : (nextId ? {
           id: 'port-story-' + nextId,
-          label: cleanText(next && next.label) || '继续这段故事',
+          label: continuing ? continuationLabel(row) : (cleanText(next && next.label) || '继续这段故事'),
           kind: 'primary',
-          onClick: () => startPortCommission(context, nextId),
+          onClick: () => startPortCommission(context, nextId, { continuing, status }),
         } : null);
     return {
       eyebrow: cleanText(narrative.storyEyebrow) || '正在发生的故事',
@@ -1001,24 +1003,28 @@
     return out;
   }
 
-  function startPortCommission(context, commissionId) {
+  async function startPortCommission(context, commissionId, { continuing = false, status } = {}) {
     const id = idText(commissionId);
-    if (!id) return Promise.resolve({ ok: false });
     const commission = commissionOf(context);
-    if (!commission || typeof commission.start !== 'function') return Promise.resolve({ ok: false });
-    let result = null;
+    if (!id || !commission || typeof commission.start !== 'function') return { ok: false };
+    if (status) status.hidden = true;
+    let result;
     try {
-      result = commission.start({ commissionId: id, careerId: careerIdOf(context), ensure: false, surface: 'work' });
-    } catch (err) {
-      result = { ok: false };
-    }
-    return Promise.resolve(result).then((value) => {
-      const url = safeNavUrl(value && isObject(value) ? value.url : '');
-      if (url && portRootWindow() && portRootWindow().location && typeof portRootWindow().location.assign === 'function') {
-        try { portRootWindow().location.assign(url); } catch (err) { /* navigation unavailable in test host */ }
+      result = await commission.start({ commissionId: id, careerId: careerIdOf(context), ensure: false, surface: 'work', continueOnly: continuing });
+      const url = result?.ok === true ? safeNavUrl(result.url) : '';
+      const location = portRootWindow()?.location;
+      if (url && typeof location?.assign === 'function') {
+        location.assign(url);
+        return result;
       }
-      return value;
-    }, () => ({ ok: false }));
+    } catch (err) { /* Show the same retry message if navigation fails. */ }
+    if (status) {
+      status.hidden = false;
+      status.textContent = continuing
+        ? '这张单现在无法继续。请重新打开告示板，查看它是否已经结算。'
+        : '这张单暂时接不了，请稍后再试。';
+    }
+    return result?.ok === false ? result : { ok: false };
   }
 
   function pausePortProfession(context, professionId, paused) {
@@ -1312,6 +1318,22 @@
     return action;
   }
 
+  function continuationLabel(row) {
+    const title = cleanText(row && row.title);
+    return title ? '继续「' + title + '」' : CONTINUE_LABEL;
+  }
+
+  async function requestPortContinuations(context) {
+    const commission = commissionOf(context);
+    const provider = (commission && commission.continuations) || context.careerContinuations;
+    if (typeof provider !== 'function') return null;
+    try {
+      return await provider.call(commission || context, { careerId: careerIdOf(context) });
+    } catch (err) {
+      return { ok: false };
+    }
+  }
+
   function portContentNode(context, state, view, components) {
     const phase = state.phase;
     const stack = docOfPort();
@@ -1362,10 +1384,28 @@
       return content;
     }
 
-    content.appendChild(components.StoryCard(portStoryProps(context, view)));
+    const story = isObject(view) && isObject(view.story) ? view.story : {};
+    const nextId = idText(story.nextAction && story.nextAction.commissionId);
+    const continuations = normalizeContinuations(state.continuations);
+    const status = portTextNode(stack, 'ac-career-ui__caption', '');
+    status.setAttribute('role', 'status');
+    status.hidden = true;
+    Object.keys(continuations).filter((id) => id !== nextId).forEach((id) => {
+      const action = components.SecondaryAction({
+        label: continuationLabel(portFindCommission(view, id)),
+        variant: 'border',
+        onClick: () => startPortCommission(context, id, { continuing: true, status }),
+      });
+      action.setAttribute('data-port-continuation', id);
+      content.appendChild(action);
+    });
+    content.appendChild(components.StoryCard(portStoryProps(context, view, continuations, status)));
+    content.appendChild(status);
+    if (state.continuations?.ok === false) {
+      content.appendChild(portTextNode(stack, 'ac-career-ui__caption', '暂时查不到进行中的委托，请稍后再打开告示板。'));
+    }
     const resume = portResumeArrivalAction(context, view, components);
     if (resume) content.appendChild(resume);
-    const story = isObject(view) && isObject(view.story) ? view.story : {};
     const alternativeNext = portAlternativeNextNode(stack, story);
     if (alternativeNext) content.appendChild(alternativeNext);
     if (state.crossover) content.appendChild(portCrossoverNode(stack, state.crossover));
@@ -1558,9 +1598,13 @@
     state.phase = cleanText(narrative.state) === 'error' ? 'error' : (cleanText(narrative.state) === 'loading' ? 'loading' : 'loading');
     renderPortSurface(state.context, state);
     if (state.phase === 'error') return Promise.resolve(false);
-    return Promise.all(PORT_SURFACES.map((surface) => requestPortCareerView(state.context, surface))).then((views) => {
+    return Promise.all([
+      Promise.all(PORT_SURFACES.map((surface) => requestPortCareerView(state.context, surface))),
+      requestPortContinuations(state.context),
+    ]).then(([views, continuations]) => {
       if (!state.alive || seq !== state.seq) return false;
       PORT_SURFACES.forEach((surface, index) => { state.views[surface] = views[index]; });
+      state.continuations = continuations;
       state.phase = 'normal';
       renderPortSurface(state.context, state);
       return true;

@@ -373,6 +373,14 @@ Owner 在 iPhone 主屏 PWA（Cloudflare Pages）复测 0.13.2：星海/2048/俄
 - [x] 双端发布：提交 `b3a8c7e`；Actions run `45007754972` 四 job 全绿；`tools/verify_deploy.py` **41/41** 双端一致；线上实测 CF 无后缀 URL `currentGame=block-drop`、游玩 1.6s 记到 1606ms，诊断页 iframe「计时正常」
 - [ ] 真机复验：iOS 主屏 PWA 更新后「计时自检」应显示计时正常，累计/积分记录时长不再为 0（UNVERIFIED）
 
+## Arcade 0.24.3 发布批次（2026-11-29，发布候选）
+
+- [x] 修复层塔生涯首单与关页后续单、首页续读 / 生涯双入口。
+- [x] 层塔 / 黄金矿工 / 影跃 / 雪铃 / 2048 经典主动收工；2048 / 星海生涯提交；星海主动返航。
+- [x] 黄金矿工晋级移出画布，暂停与结算按钮间距统一 8px；版本链 0.24.3 / SW `studiokit-arcade-0.24.3-v1`。
+- [ ] release 门禁、独立复审与双端部署验证；设计与回滚见 `apps/arcade/DESIGN-voluntary-end.md`，证据见 `docs/arcade-life/INTEGRATION-0.24.3.md`。
+- [ ] 真机 / 真人复验：UNVERIFIED。
+
 ## Arcade 0.24.2 发布批次（2026-11-29，已双端发布）
 
 - [x] 首页「旧港有一封来信 / 继续旧港来信」直接弹出新版字条，关闭或暂缓后回到原入口与滚动位置。

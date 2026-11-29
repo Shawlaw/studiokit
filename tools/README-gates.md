@@ -8,8 +8,8 @@
 | profile | 内容 | Chrome | 串行要求 | 结论口径 |
 | --- | --- | --- | --- | --- |
 | `static` | 校验、构建、全部纯 Node 门禁、`career_96_missions --static`、`career_flow_e2e --static-only` | 不启动 | 静态项可有限并行（默认 3，上限 4） | `static passed` |
-| `release` | `static` + 关键 Chrome 集：smoke、isolation、gameplay base、mobile、PWA、完整首航 flow、受影响 96 游戏 E2E | 启动 | Chrome 严格串行；静态先跑完 | `release passed (not full)` |
-| `full` | 历史全量门禁，顺序与 0.20 及以前一致 | 启动 | 全量严格串行 | `full passed` / `ALL GATES PASSED` |
+| `release` | `static` + 关键 Chrome 集：smoke、主动收尾、生涯真实提交、isolation、gameplay base、mobile、PWA、完整首航 flow、受影响 96 游戏 E2E | 启动 | Chrome 严格串行；静态先跑完 | `release passed (not full)` |
+| `full` | 当前完整门禁（含新增回归项），严格串行 | 启动 | 全量严格串行 | `full passed` / `ALL GATES PASSED` |
 
 关键边界：
 

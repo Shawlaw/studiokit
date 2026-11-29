@@ -268,8 +268,8 @@ export default {
         ctx.assert(afterMove.moves >= 1, '经典滑动应计步：' + afterMove.moves);
         await cdp.click('[data-pause]');
         await sleep(150);
-        const pause = await cdp.evaluate(`({ title: document.querySelector('[data-ov-title]').textContent, btn2Hidden: document.querySelector('[data-ov-btn2]').hidden })`);
-        ctx.assert(pause.title === '已暂停' && pause.btn2Hidden === true, '经典暂停弹层应保持原样（无 btn2）：' + JSON.stringify(pause));
+        const pause = await cdp.evaluate(`({ title: document.querySelector('[data-ov-title]').textContent, btn2Hidden: document.querySelector('[data-ov-btn2]').hidden, btn2: document.querySelector('[data-ov-btn2]').textContent })`);
+        ctx.assert(pause.title === '已暂停' && pause.btn2Hidden === false && pause.btn2 === '结束本局并记录', '经典暂停弹层应提供主动收工：' + JSON.stringify(pause));
         await cdp.click('[data-ov-btn]');
         await cdp.waitFor('window.__arcadeTest.joyInfo().state === "playing"', { timeout: 6000 });
         return { classicMode: classic.info.mode, startTiles: tiles, tools: classic.info.tools };

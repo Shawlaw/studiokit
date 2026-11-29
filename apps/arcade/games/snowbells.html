@@ -345,8 +345,9 @@
         pauseUi.sync(); syncJoyTools();
       }
 
-      function gameOver() {
+      function gameOver(endedManually = false) {
         if (state === 'over') return;
+        careerQuitRequested = careerLocked && endedManually;
         state = 'over';
         A.Sfx.play('over');
         autosave.clear();
@@ -363,14 +364,14 @@
         }
         let rec = null;
         if (!recordSaved) {
-          rec = A.Progress.recordPlay('snowbells', score); if (rec) high = rec.high;
+          rec = A.Progress.recordPlay('snowbells', score, endedManually ? { detail: '主动收工' } : undefined); if (rec) high = rec.high;
           recordSaved = true;
           dom.hudHigh.textContent = String(Math.max(high, score));
         }
         loop.pause();
         ui.show({
           result: '回看雪夜',
-          title: '坠入雪夜',
+          title: endedManually ? '主动收工' : '坠入雪夜',
           text:
             `<span class="ac-score">${score}</span>` +
             (rec && rec.isNewHigh ? '<span class="ac-newhigh">★ 新纪录</span><br/>' : '') +
@@ -378,7 +379,7 @@
           btn: '再来一局',
           onBtn: showStart,
         });
-        if (career && mode === 'classic') career.finish({ mode: 'classic', outcome: 'lost', stats: { score, bellScore, height: heightScore() } });
+        if (career && mode === 'classic') career.finish({ mode: 'classic', outcome: endedManually ? 'quit' : 'lost', stats: { score, bellScore, height: heightScore() } });
         pauseUi.sync(); syncJoyTools();
       }
 
@@ -400,10 +401,14 @@
         if (mode === 'challenge') {
           opts.btn2 = '退出挑战';
           opts.onBtn2 = exitToChallengeSelect;
-        } else if (careerLocked && !careerGoalDone && !careerSettled) {
-          /* 职业 run 才有的收工出口：玩家达成目标后不必等坠落就能交差。 */
-          opts.btn2 = '结束本局';
-          opts.onBtn2 = endCareerSession;
+        } else if (careerLocked) {
+          if (!careerGoalDone && !careerSettled) {
+            opts.btn2 = '结束本局';
+            opts.onBtn2 = endCareerSession;
+          }
+        } else {
+          opts.btn2 = '结束本局并记录';
+          opts.onBtn2 = endClassicRun;
         }
         ui.show(opts);
         pauseUi.sync(); syncJoyTools();
@@ -712,11 +717,17 @@
         pauseUi.sync();
       }
 
-      /* 玩家主动收工（仅职业 run 的暂停弹层）：自然结束本局并如实结算。 */
       function endCareerSession() {
         if (!careerLocked || state === 'over' || careerSettled) return false;
-        careerQuitRequested = true;
-        gameOver();
+        ui.hide();
+        gameOver(true);
+        return true;
+      }
+
+      function endClassicRun() {
+        if (state !== 'paused' || mode !== 'classic' || careerLocked) return false;
+        ui.hide();
+        gameOver(true);
         return true;
       }
 

@@ -2592,6 +2592,64 @@
         "本地 main 与功能分支更新到发布提交"
       ],
       "evidence": "Owner 明确授权 PUBLISH_TO_MAIN。release 51/51（not full，2902.738s）；fast-forward main f8a5b7c；Actions 46227833278 五个作业全绿；verify_deploy 112/112；双端 Chromium 0.24.2、16 卡、零溢出、零 console error。证据见 docs/arcade-life/INTEGRATION-0.24.2.md。"
+    },
+    {
+      "id": "T156",
+      "title": "修复层塔生涯接单与续单，增加主动收工并整理弹层",
+      "kind": "agent",
+      "status": "DONE",
+      "dependsOn": ["T155"],
+      "ownerAuthorizationRequired": false,
+      "acceptance": [
+        "层塔来信首次到港可接首单，关闭游戏标签后能从折光港眼下继续原委托",
+        "经典层塔在暂停面板可主动结束并记录得分，达标后的生涯层塔可主动结算收据",
+        "结算来信收为底部轻提示，暂停、结算操作间距统一，热区至少 44px"
+      ],
+      "evidence": "Chromium 定向流程 81/81（桌面、320/375/390/430px），生涯端到端 655/655，冒烟 119/119，层塔专项 23/23，续单 19/19，港口组件 60/60，邀请组件 142/142。静态校验与构建通过。本地修改，待发布；真机待验证。"
+    },
+    {
+      "id": "T157",
+      "title": "修复首页续读来信与旧港生涯同时显示",
+      "kind": "agent",
+      "status": "DONE",
+      "dependsOn": ["T156"],
+      "ownerAuthorizationRequired": false,
+      "acceptance": [
+        "生涯身份建立后，已读未投递的旧信只留档，首页显示旧港生涯入口",
+        "未建档的续读入口与真正未读的来信可打开字条",
+        "关闭已读字条后焦点回到可见的旧港生涯入口，刷新后仍隐藏旧信续读提示"
+      ],
+      "evidence": "入口测试 72/72，生涯端到端 658/658，街机冒烟 119/119，覆盖已建档且旧信待投递时的入场、关闭回焦和刷新。静态校验与构建通过。本地修改，待发布。"
+    },
+    {
+      "id": "T158",
+      "title": "五款游戏主动收尾与黄金矿工误触修复",
+      "kind": "agent",
+      "status": "DONE",
+      "dependsOn": ["T157"],
+      "ownerAuthorizationRequired": false,
+      "acceptance": [
+        "黄金矿工画布内晋级按钮移除，达标后从暂停页晋级，经典局可主动收工",
+        "影跃、雪铃、2048 经典局可暂停收工；2048、星海生涯达标可提交委托",
+        "星海经典局可返航结算，未击败 Boss 不获得过关奖励",
+        "主动结算只写一次，挑战 / 割草 / 黄金矿工职业委托不受影响，按钮热区与间距一致"
+      ],
+      "evidence": "主动收尾门禁 46/46；街机冒烟 120/120；紧凑触控 18/18；生涯端到端 658/658；真实提交门禁 6/6；黄金矿工、2048 挑战专项通过；黄金矿工、2048、星海突击六阶委托夹具全通过；静态门禁 45/45。设计与回滚见 apps/arcade/DESIGN-voluntary-end.md。本地修改，待发布；full / 真机未验证。"
+    },
+    {
+      "id": "T159",
+      "title": "Arcade 0.24.3 fast-forward 合入 main 并双端发布",
+      "kind": "agent",
+      "status": "IN_PROGRESS",
+      "dependsOn": ["T158"],
+      "ownerAuthorizationRequired": true,
+      "acceptance": [
+        "release 门禁通过且独立复审无阻断项",
+        "本地提交 fast-forward 合入 main 并推送",
+        "Actions 五个作业全绿且 verify_deploy 双端逐文件一致",
+        "线上 Chromium 验证 Arcade 0.24.3 与 16 张游戏卡"
+      ],
+      "evidence": "Owner 本轮明确指示「都弄完测完了你就发版吧」，授权 PUBLISH_TO_MAIN。release 53/53 PASS（not full，2954.713s）；独立复审 0 Blocker/Major/Minor APPROVE。等待推送与双端部署证据。"
     }
   ]
 }

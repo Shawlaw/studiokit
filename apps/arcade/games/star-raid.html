@@ -543,6 +543,7 @@
         title: '',
         summary: '',
         targetAtLeast: 1,
+        objective: null,
         startLevel: 1,
         themeId: null,
         bossKills: 0,
@@ -553,6 +554,7 @@
         settled: false,
         settledResult: null,
         lastOutcome: 'lost',
+        lastManualReturn: false,
         /* 0.17（ADR §19.5 / D17-15）生涯模块运行态：只在本页职业 run 内读写，
            经典/挑战/割草不读这些字段（数值全部来自职业配置，不碰旧机库 formula:1）。 */
         armorPool: 0,      // 承伤累计池：armorMul<1 时每满 1 点才扣 1 条生命
@@ -608,6 +610,30 @@
         const text = goal.title || goal.summary;
         return '<span class="career-mission-line" data-career-goal="1">护航目标：' + A.escapeHtml(text) + '</span>';
       }
+      /* 暂停页是否可提交委托：复用 career-core 的目标/context 判定与 bridge 的真实事件缓冲。
+         只读、fail closed；结算与奖励仍只由现有 careerFinish → commission-core 产生。 */
+      function careerGoalReached() {
+        if (!isCareerRun() || careerBattle.settled || !careerBattle.ticketId || !careerBattle.objective) return false;
+        try {
+          const commissionApi = career && career.commission;
+          const core = career && career.core;
+          if (!commissionApi || typeof commissionApi.getState !== 'function' ||
+              !core || typeof core.validateCommission !== 'function') return false;
+          const snapshot = commissionApi.getState(careerBattle.ticketId);
+          if (!snapshot || !Array.isArray(snapshot.events)) return false;
+          const commission = {
+            commissionId: careerBattle.commissionId,
+            gameId: CAREER_GAME_ID,
+            objective: careerBattle.objective,
+          };
+          return core.validateCommission(commission, snapshot.events, {
+            mode: 'commission',
+            gameId: CAREER_GAME_ID,
+          }).ok === true;
+        } catch (err) {
+          return false;
+        }
+      }
       /* 委托 run 内断开旧 RunSave：serialize() 返回 null，并兜底替换 autosave 的四个出口。 */
       function lockRunSave() {
         if (careerLocked) return;
@@ -638,6 +664,10 @@
         const objective = commission.objective && typeof commission.objective === 'object' ? commission.objective : {};
         const atLeast = Math.floor(Number(objective.atLeast));
         careerBattle.targetAtLeast = Number.isFinite(atLeast) && atLeast > 0 ? atLeast : 1;
+        /* 暂停页只读同一委托目标与真实事件缓冲；不另算奖励、不落存储。 */
+        careerBattle.objective = typeof objective.kind === 'string'
+          ? { ...objective, context: objective.context && typeof objective.context === 'object' ? { ...objective.context } : {} }
+          : null;
         const params = runInfo.startParams && typeof runInfo.startParams === 'object' ? runInfo.startParams : {};
         careerBattle.startLevel = clamp(Math.floor(Number(params.startLevel) || 1), 1, 999);
         careerBattle.themeId = typeof params.themeId === 'string' && params.themeId ? params.themeId : null;
@@ -759,6 +789,7 @@
         if (careerBattle.settled) return;
         careerBattle.settled = true;
         careerBattle.lastOutcome = wonRun ? 'won' : 'lost';
+        careerBattle.lastManualReturn = outcome === 'quit';
         const stats = {
           score: Math.max(0, Math.floor(score)),
           level: Math.max(1, Math.floor(level)),
@@ -768,7 +799,11 @@
         };
         let promise = null;
         try {
-          promise = career.finish({ mode: 'classic', outcome: wonRun ? 'won' : 'lost', stats });
+          promise = career.finish({
+            mode: 'classic',
+            outcome: careerBattle.lastManualReturn ? 'quit' : (wonRun ? 'won' : 'lost'),
+            stats,
+          });
         } catch (err) {
           careerBattle.settledResult = { ok: false, reason: 'finish-threw' };
           return;
@@ -776,11 +811,11 @@
         Promise.resolve(promise)
           .then((result) => {
             careerBattle.settledResult = summarizeCareerResult(result);
-            if (state === 'over') showCareerResult(careerBattle.lastOutcome === 'won');
+            if (state === 'over') showCareerResult(careerBattle.lastOutcome === 'won', careerBattle.lastManualReturn);
           })
           .catch(() => {
             careerBattle.settledResult = { ok: false, reason: 'finish-error' };
-            if (state === 'over') showCareerResult(careerBattle.lastOutcome === 'won');
+            if (state === 'over') showCareerResult(careerBattle.lastOutcome === 'won', careerBattle.lastManualReturn);
           });
       }
       function summarizeCareerResult(result) {
@@ -799,7 +834,7 @@
         return { ok: false, reason: typeof result.reason === 'string' ? result.reason : 'failed' };
       }
       /* 结算结果只用戏内措辞（技术原因只留在测试探针，不写给玩家）。 */
-      function careerResultText(wonRun) {
+      function careerResultText(wonRun, endedManually = false) {
         const settled = careerBattle.settledResult;
         let line = '这趟护航正在结算……';
         if (settled) {
@@ -814,16 +849,16 @@
         return (
           `<span class="ac-score">${score}</span>` +
           `击坠得分 · 停在 第 ${level} 关 · 击破 ${careerBattle.bossKills} 艘母舰<br/>` +
-          (wonRun ? '护航完成。<br/>' : '机体损毁。<br/>') +
+          (endedManually ? '护航结束。<br/>' : (wonRun ? '护航完成。<br/>' : '机体损毁。<br/>')) +
           (goal ? goal + '<br/>' : '') +
           line
         );
       }
-      function showCareerResult(wonRun) {
+      function showCareerResult(wonRun, endedManually = false) {
         ui.show({
           result: '回看战场',
-          title: wonRun ? '护航完成' : '机体损毁',
-          text: careerResultText(wonRun),
+          title: endedManually ? (wonRun ? '委托已提交' : '结束本局') : (wonRun ? '护航完成' : '机体损毁'),
+          text: careerResultText(wonRun, endedManually),
           btn: '返回开始',
           onBtn: showStart,
         });
@@ -3231,11 +3266,12 @@
         return earned;
       }
 
-      function gameOver(won) {
+      function gameOver(won, endedManually = false) {
         /* 割草模式没有死亡结算：误触也只会回到演武开始界面，不写分/币。 */
         if (mode === 'mow') return quitMow();
         if (state === 'over') return;
         const wonRun = won === true;
+        const manualReturn = endedManually === true;
         const careerActive = isCareerRun();
         state = 'over';
         pendingClearStage = 0;
@@ -3244,18 +3280,20 @@
         /* 0.16 职业 run（ADR §18.8）：不结算经典星币、不写旧机库、不调 Progress/Scores/最高分；
            结算只走 career.finish → bridge/commission-core 的独立职业收据。 */
         const earned = careerActive ? 0 : settleCredits(wonRun);
-        const rec = careerActive || recordSaved ? null : A.Progress.recordPlay('star-raid', score);
+        const rec = careerActive || recordSaved
+          ? null
+          : A.Progress.recordPlay('star-raid', score, manualReturn ? { detail: '主动返航' } : undefined);
         if (rec) high = rec.high;
         recordSaved = true;
         dom.hudHigh.textContent = String(Math.max(high, score));
         loop.pause();
         if (careerActive) {
-          showCareerResult(wonRun);
-          careerFinish(wonRun ? 'won' : 'lost');
+          showCareerResult(wonRun, manualReturn);
+          careerFinish(manualReturn && !wonRun ? 'quit' : (wonRun ? 'won' : 'lost'));
         } else {
           ui.show({
             result: '回看战场',
-            title: wonRun ? '星海凯旋！' : '机体损毁',
+            title: manualReturn ? '主动返航' : (wonRun ? '星海凯旋！' : '机体损毁'),
             text:
               `<span class="ac-score">${score}</span>` +
               (rec && rec.isNewHigh ? '<span class="ac-newhigh">★ 新纪录</span><br/>' : '') +
@@ -3266,10 +3304,32 @@
             btn2: '机库改装',
             onBtn2: showHangar,
           });
-          if (mode === 'classic' && career) career.finish({ mode: 'classic', outcome: wonRun ? 'won' : 'lost', stats: { score, level, lives } });
+          if (mode === 'classic' && career) {
+            career.finish({
+              mode: 'classic',
+              outcome: manualReturn ? 'quit' : (wonRun ? 'won' : 'lost'),
+              stats: { score, level, lives },
+            });
+          }
         }
         pauseUi.sync();
         syncJoyTools();
+      }
+
+      /* 主动收尾只允许来自经典/生涯暂停页；挑战、割草、Boss 后的 CLEAR 弹层不接此入口。
+         gameOver 的 state==='over' 与 careerBattle.settled 门禁保证连点/旧回调只结算一次。 */
+      function endPausedRun() {
+        if (state !== 'paused' || mode !== 'classic') return false;
+        const careerActive = isCareerRun();
+        /* btn2 会立刻复用为结算页按钮；锁住与引擎结算防误触相同的 450ms，
+           避免同一次双击的第二下落到新回调（例如打开机库）。 */
+        if (dom.ovBtn2) {
+          dom.ovBtn2.disabled = true;
+          setTimeout(() => { dom.ovBtn2.disabled = false; }, 450);
+        }
+        ui.hide();
+        gameOver(careerActive && careerGoalReached(), true);
+        return true;
       }
 
       function pauseByUser() {
@@ -3303,12 +3363,17 @@
           ui.show({
             title: '已暂停',
             text: isCareerRun()
-              ? '护航途中。<br/>' + careerGoalLine() + '<br/>本趟护航不写经典进度；刷新后需从本区开头重来。'
+              ? '护航途中。<br/>' + careerGoalLine() +
+                '<br/>已击破 ' + careerBattle.bossKills + ' 艘母舰 · 完成 ' + careerBattle.waveCompletions + ' 个星区' +
+                '<br/>本趟护航不写经典进度；结束本局将按现有战绩提交委托。'
               : '休息一下，敌人不会等太久。<br/>局内进度已保存，可以随时离开。<br/>' +
                 '火力 LV' + run.power + ' · 生命 ' + lives + '/' + maxLives() +
-                ' · 能量 ' + Math.round(run.energy) + '/' + run.maxEnergy,
+                ' · 能量 ' + Math.round(run.energy) + '/' + run.maxEnergy +
+                '<br/>返航只结算当前已获得战绩，未击破的母舰不会按击破计奖。',
             btn: '继续',
             onBtn: resumeGame,
+            btn2: isCareerRun() ? (careerGoalReached() ? '提交委托' : '结束本局') : '返航结算',
+            onBtn2: endPausedRun,
           });
         }
         pauseUi.sync();

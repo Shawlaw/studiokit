@@ -112,12 +112,46 @@
   z-index: 6;
 }
 
-/* bridge 传入结算弹层 host 时：贴在 host 右下角，不参与 flex 布局，避免挤偏结算面板。 */
-.ac-career-clue--host {
+/* 缺少结算面板时，线索贴在宿主角落。 */
+.ac-career-clue--host,
+.game-page > .ac-career-ui[data-career-clue],
+.overlay > .ac-career-ui[data-career-clue] {
   position: absolute;
   right: max(8px, env(safe-area-inset-right, 0px));
   bottom: calc(8px + env(safe-area-inset-bottom, 0px));
   z-index: 5;
+}
+
+.overlay-panel > [data-career-clue] {
+  position: static;
+  align-self: center;
+  max-width: 100%;
+}
+
+.overlay:not(.is-result) .overlay-panel > [data-career-clue] { display: none; }
+
+.ac-career-ui[data-career-clue] button.ac-career-ui__clue {
+  gap: 6px;
+  max-width: 100%;
+  padding: 0 8px;
+  border-radius: 8px;
+  color: var(--ac-muted, var(--ac-career-muted));
+  font-size: 12px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.ac-career-ui[data-career-clue] .ac-career-ui__clue-title {
+  color: inherit;
+  font-weight: 400;
+}
+
+.ac-career-ui[data-career-clue] button:hover .ac-career-ui__clue-title {
+  text-decoration: underline;
+}
+
+.ac-career-ui[data-career-clue] :is(.ac-career-ui__clue-teaser, .ac-career-ui__clue-action) {
+  display: none;
 }
 
 .ac-career-clue__pill {
