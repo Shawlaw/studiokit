@@ -4,8 +4,9 @@
  *
  * 复用 tools/lib/arcade_cdp.mjs 与既有 createRecorder。纯逻辑部分直接读取真实
  * career/content/registry.json，按 N*(N-1) 生成有向职业组合（当前目录为 16*15=240），
- * 不把 16 写死。浏览器部分只复现 E01/E02/E03/E06/E08 的最小 hook 级路径，使用
- * 生产页面、真实 IndexedDB、按需加载与已有游戏钩子；不跑 release/full。
+ * 不把 16 写死。浏览器部分仅保留不重复的 E08 零泄漏探针；E01/E02/E03/E06 显式
+ * NOT_RUN，由各自专项门禁在对应 SHA 上覆盖，本矩阵不冒称重复执行。
+ * 使用生产页面、真实 IndexedDB、按需加载与已有游戏钩子；不跑 release/full。
  *
  * W9/W10/W11 尚未合入本 worktree 时，相关契约组明确记 NOT_RUN，绝不记 PASS。
  * root 集成三个模块后默认命令会完整执行；提前检查纯逻辑可用 --allow-not-run。

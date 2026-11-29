@@ -114,8 +114,8 @@
     { file: 'next-action.js', global: 'nextAction', required: false, lazy: true },
     /* 0.24.6 恢复稳定性：错误文案为启动期纯模块；加载门与迁移为按需纯模块。 */
     { file: 'error-codes.js', global: 'errorCodes', required: false },
-    { file: 'loader-gate.js', global: 'loaderGate', required: false, lazy: true },
-    { file: 'migration.js', global: 'migration', required: false, lazy: true },
+    { file: 'loader-gate.js', global: 'loaderGate', required: false },
+    { file: 'migration.js', global: 'migration', required: false },
     { file: 'ui/clue-surface.js', global: 'ui.clueSurface', required: false },
     { file: 'ui/mailbox.js', global: 'ui.mailbox', required: false },
     { file: 'ui/settings.js', global: 'ui.settings', required: false },
@@ -5057,6 +5057,7 @@
     var loader = readGlobal('loaderGate');
     var loaderKey = 'career-ui:' + name;
     var loaderAttempt = loader && typeof loader.begin === 'function' ? loader.begin(loaderKey, Date.now()) : null;
+    internal.lastCareerUi = { name: name, extra: isObject(extra) ? clone(extra) : {} };
     var route = readGlobal('router') && typeof readGlobal('router').careerEntryRequest === 'function'
       ? readGlobal('router').careerEntryRequest(inlineLocation())
       : { professionId: '', commissionId: '' };
@@ -5195,8 +5196,12 @@
       else if (name === 'town') syncCampaignFlags(false);
       return result;
     }).then(function (result) {
-      if (loader && typeof loader.success === 'function' && loaderAttempt && loaderAttempt.state === 'loading') {
-        try { loader.success(loaderKey, { ok: result && result.ok !== false }, { now: Date.now(), attempt: loaderAttempt.attempt }); } catch (err) { /* gate is diagnostic */ }
+      var ok = !!(result && result.ok !== false);
+      if (loader && typeof (ok ? loader.success : loader.failure) === 'function' && loaderAttempt && loaderAttempt.state === 'loading') {
+        try {
+          if (ok) loader.success(loaderKey, { ok: true }, { now: Date.now(), attempt: loaderAttempt.attempt });
+          else loader.failure(loaderKey, result.reason || 'catalog-unavailable', { now: Date.now(), attempt: loaderAttempt.attempt });
+        } catch (err) { /* gate is diagnostic */ }
       }
       return result;
     }, function (err) {
@@ -6055,8 +6060,12 @@
     /* 0.24.6 恢复稳定门面：只暴露只读状态/纯迁移，不替代 DB 事务。 */
     api.retryCareerUi = function (name) {
       var loader = readGlobal('loaderGate');
-      if (!loader || typeof loader.retry !== 'function') return { state: 'idle', reason: 'loader-unavailable' };
-      return loader.retry('career-ui:' + name, Date.now());
+      if (!loader || typeof loader.retry !== 'function') return Promise.resolve({ ok: false, reason: 'loader-unavailable' });
+      var retried = loader.retry('career-ui:' + name, Date.now());
+      var last = internal.lastCareerUi && internal.lastCareerUi.name === name ? internal.lastCareerUi : { name: name, extra: {} };
+      return Promise.resolve(openCareerUi(last.name, last.extra)).then(function (result) {
+        return { ok: !!(result && result.ok !== false), gate: retried, result: result };
+      });
     };
     api.loaderStatus = function (name) {
       var loader = readGlobal('loaderGate');

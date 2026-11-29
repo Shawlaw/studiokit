@@ -1017,15 +1017,19 @@
     return out;
   }
 
-  function playerErrorText(context, code, fallback) {
+  function playerError(context, code, fallback) {
     const mod = context && context.errorCodes;
     if (mod && typeof mod.explain === 'function') {
       try {
         const explained = mod.explain(code, { surface: 'work', commissionId: null });
-        if (explained && typeof explained.text === 'string' && explained.text) return explained.text;
+        if (explained && typeof explained.text === 'string' && explained.text) return explained;
       } catch (err) { /* 文案降级不改变业务返回 */ }
     }
-    return fallback;
+    return { text: fallback, recovery: null };
+  }
+
+  function playerErrorText(context, code, fallback) {
+    return playerError(context, code, fallback).text;
   }
 
   async function startPortCommission(context, commissionId, { continuing = false, status } = {}) {
@@ -1045,9 +1049,24 @@
     } catch (err) { /* Show the same retry message if navigation fails. */ }
     if (status) {
       status.hidden = false;
-      status.textContent = playerErrorText(context, continuing ? 'ticket-mismatch' : 'unknown', continuing
+      const fallback = continuing
         ? '这张单现在无法继续。请重新打开告示板，查看它是否已经结算。'
-        : '这张单暂时接不了，请稍后再试。');
+        : '这张单暂时接不了，请稍后再试。';
+      const code = (result && typeof result.reason === 'string' && result.reason) || (continuing ? 'ticket-mismatch' : 'unknown');
+      const explanation = playerError(context, code, fallback);
+      status.textContent = explanation.text;
+      const parent = status.parentNode;
+      const doc = portRootWindow() && portRootWindow().document;
+      if (doc && parent && explanation.recovery && explanation.recovery.action === 'retry'
+        && !parent.querySelector('[data-career-retry]')) {
+        const retry = doc.createElement('button');
+        retry.type = 'button';
+        retry.setAttribute('data-career-retry', '');
+        retry.className = 'ac-career-ui__action ac-career-ui__action--secondary';
+        retry.textContent = '重新试一次';
+        retry.addEventListener('click', () => startPortCommission(context, id, { continuing, status }));
+        parent.appendChild(retry);
+      }
     }
     return result?.ok === false ? result : { ok: false };
   }
