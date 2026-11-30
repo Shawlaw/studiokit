@@ -3,7 +3,7 @@
 - 版本链：0.25.0 / SW `studiokit-arcade-0.25.0-v1`
 - 基线：0.24.6 任务状态提交 `6f83b8b`（0.24.6 候选为 `3098af0`）；集成分支 `feat/arcade-0.25.0`
 - 设计 / 回滚：[`DESIGN-0.25.0.md`](../../apps/arcade/DESIGN-0.25.0.md)
-- 状态：RELEASE_PASSED / GATE_PASSED / RELEASE_READY（候选 `db21aee`，`release passed (not full)`）；未 push、未发布，`PUBLISH_TO_MAIN` 未授权
+- 状态：RELEASE_PASSED / GATE_PASSED / RELEASE_READY（候选 `8aec426`，`release passed (not full)`，独立复审 RELEASE_OK）；未 push、未发布，`PUBLISH_TO_MAIN` 未授权
 
 ## 1. D00 映射冻结
 
@@ -62,14 +62,16 @@ Owner 要求继续复查并修复后，独立探针复现并修复以下问题�
 - 恢复状态曾只映射少数情况且缺少动作；现覆盖 15 种状态，工作卡、收据、港口与经历页均有对应恢复入口。
 - 两个标签曾可同时签发不同终局；`career-db.createRun()` 在同一 readwrite 事务内检查 live/ready-to-submit 终局与已结算 C5/标记行，同路线复用原票，异路线返回 `occupied`，已结算返回 `already-resolved`。
 - 首页打开的终局曾生成 `/apps/games/...` 404；bridge 将项目相对 `arcadeBase` 注入独立 ending commission 实例与 fallback URL。
-- 章节页曾把所有终局按钮保持可用；现读取权威 live runs，仅保留当前路线可操作，冲突旧档显示诚实错误且不删除数据。
+- 章节页曾把所有终局按钮保持可用；现读取权威 live runs，仅保留当前路线可操作。
+- 发版前独立复审（`8aec426` 之前）在真实 Chrome 复现两个此前被误判的问题并已修复：**B1** 已发布的 0.24.3 港口不按 live run 禁用终局，老玩家「试 A 后再点 B」会留下两条 live 终局 run，升级后被单终局守卫判为冲突且无路可走——新增 `career-db.resolveEndingConflict()`（单事务，保留所选、其余标记 `abandoned`，不删行、不发奖），港口与章节面板渲染带路线标题的「继续「X」」，选定后复用原票；**M1** 短视口「展开剧情」会把 `c5.choice` 记为已读，之后「返回三种方案」或终局失败后回到港口都看不到三选一——港口在 C4 已完成、无在途终局且此前场景已读时显式以 `reread` 取回三选一。修复过程中 reviewer 又抓到港口冲突按钮标题取自不存在的 API（全部回落为同一文案），已改用 `listEndings()` 并补文案断言。`error-codes` 补充 `occupied` / `already-resolved` 玩家文案。
 - 28 个 SVG 全部接入：9 个场景、3 个人物肖像、16 个职业图标；URL 保持项目相对。
 - 正式门禁注册表补入 0.24.4–0.25.0 新增 action/story/loader/migration/recovery/profession-state 测试，以及 `career_db`、跨职业到港、同路线互斥和真实 story runtime Chrome 门禁。
 
-最终候选 `db21aee` 的 L3 release profile 已于 3275.512s 内完成：76/76 gates PASS，`release passed (not full)`。其中包含 aggregate static 0 failed、96 static 34/34 与 E2E 16/16 games / 96/96 tiers / 3792/3792 checks、mobile 336/336、smoke 120/120、voluntary end 46/46、cross-profession arrival 10/10、story runtime 9/9、full flow 660/660 与 PWA 18/18。首次聚合发现 4 项旧断言/时序问题，逐项修复后重跑全 profile 全绿；独立复审确认最终断言未削弱，已关闭 commission-start 误触发与暂停分数采样两个复审问题。证据日志：`D:\LocalAgentWorkspace\Arcade-Career-Next\0250-release-final3.log`。
+最终候选 `8aec426` 的 L3 release profile 已于 3281.85s 内完成：76/76 gates PASS，`release passed (not full)`。其中包含 aggregate static 0 failed、96 static 34/34 与 E2E 16/16 games / 96/96 tiers / 3792/3792 checks、mobile 336/336、smoke 120/120、voluntary end 46/46、cross-profession arrival 10/10、DB 46/46（含 B31 旧档收敛）、story runtime 13/13（含 320px 终局三选一布局、短视口展开→预览→返回、双 live 旧档选路）、full flow 660/660 与 PWA 18/18。早前一轮（`db21aee`，76/76，日志 `0250-release-final3.log`）发现的 4 项旧断言/时序问题已逐项修复；本轮因产品代码变更而在新候选上完整重跑。独立 reviewer 对 `8aec426` 给出 RELEASE_OK（仅覆盖其审过的范围，不替代 full profile / 真机）。证据日志：`D:\LocalAgentWorkspace\Arcade-Career-Next\0250-release-8aec426.log`。
 
 ## 4. 未运行 / 未验证
 
-- L3 release profile：PASS，76/76，`release passed (not full)`（候选 `db21aee`）
+- L3 release profile：PASS，76/76，`release passed (not full)`（候选 `8aec426`，3281.85s）
 - full profile / 真机 / 真人试玩：UNVERIFIED。未 push、未 tag、未部署、未改变仓库可见性。
+- 独立 reviewer 遗留的非阻塞项：冲突状态下港口 `c4.light` 场景不再出现「继续阅读」，只能走顶部冲突出口（预期行为）；港口标签带「星塔回响·」前缀而章节面板为短标题，两处措辞不完全一致。
 - 旧 `career_world_state_test.mjs` 的信箱入口断言在 `95c95f8` 基线同样失败，未纳入 release profile，未冒充本轮通过。

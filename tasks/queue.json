@@ -15,7 +15,7 @@
         "UI/资产 scoped、移动端可展开、离线一致，无未接受职业泄漏",
         "独立 Reviewer APPROVE，未 push/发布"
       ],
-      "evidence": "候选 db21aee；aggregate static PASS、story runtime 9/9、DB 45/45、profession DB 37/37、continuity 9/9、scenes 30/30、components 282/282、full flow 660/660、96 E2E 3792/3792、mobile 336/336、smoke 120/120、voluntary 46/46。L3 release 76/76 PASS（release passed (not full)，3275.512s）；独立复审确认断言未削弱。旧候选 1415a56 的证据不适用于本轮修复；full/真机 UNVERIFIED，未 push/发布。见 docs/arcade-life/INTEGRATION-0.25.0.md。"
+      "evidence": "候选 8aec426；aggregate static PASS、story runtime 13/13（含 320px 终局布局、短视口返回、双 live 旧档选路）、DB 46/46（含 B31）、profession DB 37/37、continuity 9/9、scenes 30/30、components 282/282、full flow 660/660、96 E2E 3792/3792、mobile 336/336、smoke 120/120、voluntary 46/46。L3 release 76/76 PASS（release passed (not full)，3281.85s）；独立复审 RELEASE_OK（仅覆盖其审过的范围）。旧候选 1415a56 / db21aee 的证据不适用于当前候选；full/真机 UNVERIFIED，未 push/发布。见 docs/arcade-life/INTEGRATION-0.25.0.md。"
     },
     {
       "id": "T162",
