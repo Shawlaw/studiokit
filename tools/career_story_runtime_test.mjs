@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /** 0.25 runtime regressions. DB fixtures establish entry states. Player actions use the real page and UI. */
 import assert from 'node:assert/strict';
-import { createRecorder, launchChrome, openPage, startServer, stopChrome } from './lib/arcade_cdp.mjs';
+import { createRecorder, launchChrome, openPage, sleep, startServer, stopChrome } from './lib/arcade_cdp.mjs';
 
 const { record, summary } = createRecorder();
 const server = await startServer({ port: 0 });
@@ -175,8 +175,28 @@ try {
   await click(peer, `${panel} #port-view-ending-choice`);
   await waitForNode(peer, `${panel} [data-scene-id="c5.choice"]`);
   assert.equal(await peer.evaluate(`document.querySelectorAll(${Q(panel + ' [id^="port-preview-ending-"]')}).length`), 3);
+  /* 终局三选一是 0.25 新增 UI，只在 C4 后出现：现有布局门禁覆盖不到，这里在窄屏实测。 */
+  const endingLayout = `[...document.querySelectorAll(${Q(panel + ' [data-scene-actions] button')})].map((node) => {
+    const r = node.getBoundingClientRect();
+    return { id: node.id, w: Math.round(r.width), h: Math.round(r.height), left: Math.round(r.left), right: Math.round(r.right), visible: node.getClientRects().length > 0 };
+  })`;
+  const overflow = `document.documentElement.scrollWidth - document.documentElement.clientWidth`;
+  const narrowLayout = async (label) => {
+    await peer.send('Emulation.setDeviceMetricsOverride', { deviceScaleFactor: 1, mobile: true, width: 320, height: 568 });
+    await sleep(200);
+    const facts = await peer.evaluate(`({ buttons: ${endingLayout}, overflow: ${overflow}, width: innerWidth })`);
+    assert.ok(facts.buttons.length >= 2 && facts.buttons.length <= 3, label + ' ' + Q(facts));
+    for (const button of facts.buttons) {
+      assert.ok(button.visible && button.h >= 44 && button.left >= 0 && button.right <= facts.width, label + ' ' + Q(facts));
+    }
+    assert.ok(facts.overflow <= 0, label + ' horizontal overflow ' + Q(facts));
+    await peer.send('Emulation.setDeviceMetricsOverride', { deviceScaleFactor: 1, mobile: true, width: 390, height: 844 });
+    await sleep(150);
+  };
+  await narrowLayout('c5.choice 320px');
   await click(peer, `${panel} #port-preview-ending-rescue`);
   await waitForNode(peer, `${panel} [data-scene-id="c5.rescue.prelude"]`);
+  await narrowLayout('c5.prelude 320px');
   await click(peer, `${panel} #port-back-ending-choice`);
   await waitForNode(peer, `${panel} [data-scene-id="c5.choice"]`);
   const live = `(async () => (await ArcadeCareer.db.listRuns({careerId:${Q(seeded.careerId)},mode:'commission'})).runs.filter(row=>row.commissionId.startsWith('ending.')))()`;
