@@ -3613,8 +3613,12 @@
       return;
     }
     if (request.surface === 'work') {
+      var startedIds = (Array.isArray(snapshot.runs) ? snapshot.runs : []).filter(function (run) {
+        return run && ['issued', 'active', 'ready-to-submit'].indexOf(run.status) >= 0;
+      }).map(function (run) { return run.commissionId; });
       (projection.commissions || []).some(function (commission) {
         if (commission.cleared === true || commission.unlocked === false || commission.historicalOnly === true) return false;
+        if (startedIds.indexOf(commission.commissionId) < 0) return false;
         var trigger = { kind: 'commission-start', commissionId: commission.commissionId };
         var echo = content.crossovers.map(function (row) { return resolve(row, trigger); }).find(function (item) { return item && !item.read; });
         if (!echo) return false;

@@ -87,6 +87,26 @@ try {
   assert.equal(await page.evaluate(`(async () => (await window.ArcadeCareer.careerView({surface:'journal'})).story.continuityHistory.length)()`), 0);
   record('accepting two professions alone does not create receipts or queued echoes', true);
 
+  const workEcho = await page.evaluate(`(async () => {
+    const careerId = ${Q(seeded.careerId)};
+    const at = new Date().toISOString();
+    await ArcadeCareer.db.putQuests(careerId, [
+      { nodeId: 'pendulum-tower.T1', kind: 'commission', status: 'cleared', clearedAt: at, firstClearedAt: at },
+      { nodeId: 'star-raid.T2', kind: 'commission', status: 'cleared', clearedAt: at, firstClearedAt: at },
+    ]);
+    const before = await ArcadeCareer.careerView({ surface: 'work' });
+    const availableBefore = before.commissions.some(row => row.commissionId === 'pendulum-tower.T2' && row.unlocked !== false);
+    const echoBefore = before.commissions.some(row => row.storyEcho && row.storyEcho.id === 'E02');
+    const created = await ArcadeCareer.db.createRun({
+      runId: 'run-runtime-e02', careerId, gameId: 'pendulum-tower', commissionId: 'pendulum-tower.T2',
+      mode: 'commission', sourceMode: 'commission', status: 'issued', nonce: 'runtime-e02',
+    });
+    const after = await ArcadeCareer.careerView({ surface: 'work' });
+    return { availableBefore, echoBefore, created: created.ok === true, echoAfter: after.commissions.some(row => row.storyEcho && row.storyEcho.id === 'E02') };
+  })()`);
+  assert.deepEqual(workEcho, { availableBefore: true, echoBefore: false, created: true, echoAfter: true }, Q(workEcho));
+  record('commission-start echo requires a real issued run, not an available offer', true);
+
   await page.send('Emulation.setDeviceMetricsOverride', { deviceScaleFactor: 1, mobile: true, width: 375, height: 548 });
   const expand = `${panel} .ac-career-ui__story-expand`;
   await click(page, expand);
