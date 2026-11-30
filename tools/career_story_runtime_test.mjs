@@ -194,11 +194,20 @@ try {
     await sleep(150);
   };
   await narrowLayout('c5.choice 320px');
+  /* M1 回归：短视口「展开剧情」会把 c5.choice 记为已读；之后「返回三种方案」必须仍能回到三选一。 */
+  await peer.send('Emulation.setDeviceMetricsOverride', { deviceScaleFactor: 1, mobile: true, width: 390, height: 568 });
+  await sleep(200);
+  await click(peer, `${panel} .ac-career-ui__story-expand`);
+  await peer.waitFor(`(async () => (await ArcadeCareer.db.getDiscoveryState()).narrativeCursor.storyReadSceneIds.includes('c5.choice'))()`);
+  await peer.send('Emulation.setDeviceMetricsOverride', { deviceScaleFactor: 1, mobile: true, width: 390, height: 844 });
+  await sleep(150);
   await click(peer, `${panel} #port-preview-ending-rescue`);
   await waitForNode(peer, `${panel} [data-scene-id="c5.rescue.prelude"]`);
   await narrowLayout('c5.prelude 320px');
   await click(peer, `${panel} #port-back-ending-choice`);
   await waitForNode(peer, `${panel} [data-scene-id="c5.choice"]`);
+  assert.equal(await peer.evaluate(`document.querySelectorAll(${Q(panel + ' [id^="port-preview-ending-"]')}).length`), 3);
+  record('short viewport: expanding the choice scene then returning keeps all three ending choices', true);
   const live = `(async () => (await ArcadeCareer.db.listRuns({careerId:${Q(seeded.careerId)},mode:'commission'})).runs.filter(row=>row.commissionId.startsWith('ending.')))()`;
   assert.deepEqual(await peer.evaluate(live), []);
   await click(peer, `${panel} #port-preview-ending-research`);
@@ -241,6 +250,60 @@ try {
   await peer.waitFor(`!document.querySelector(${Q(reloadRecord)})`);
   assert.equal((await peer.evaluate(live)).length, 1);
   record('invalid ticket is recoverable via actual reload button, leaving the valid ending ticket intact', true);
+
+  /* B1 回归：0.18–0.24.3 的港口不按 live run 禁用终局，老玩家可能留下两条 live 终局 run。
+     模拟旧档：以产品真实写出的 ending.research run 行为模板、用真实 ending.combat 规范化行做快照，
+     绕过新守卫直接写入；此前已有一条在途的 ending.research。 */
+  const legacyRuns = await page.evaluate(`(async () => {
+    const db = ArcadeCareer.db;
+    const careerId = ${Q(seeded.careerId)};
+    await ArcadeCareer.openCampaign();
+    const instance = ArcadeCareer.ending && typeof ArcadeCareer.ending.getCommission === 'function' ? ArcadeCareer.ending.getCommission() : null;
+    const combat = instance && typeof instance.getCommissions === 'function'
+      ? instance.getCommissions().find((row) => row.commissionId === 'ending.combat') : null;
+    if (!combat) throw new Error('ending.combat normalized row unavailable');
+    const templates = (await db.listRuns({ careerId, mode: 'commission', statuses: ['issued', 'active', 'ready-to-submit'] }))
+      .runs.filter((row) => row.commissionId === 'ending.research');
+    if (templates.length !== 1) throw new Error('research template run missing: ' + JSON.stringify(templates));
+    const template = await db.getRun(templates[0].runId);
+    const now = new Date().toISOString();
+    const row = Object.assign({}, template, {
+      runId: 'run-runtime-legacy-combat', ticketId: 'run-runtime-legacy-combat',
+      gameId: combat.gameId, commissionId: combat.commissionId,
+      nonce: '0a1b2c3d4e5f60718293a4b5c6d7e8f0', status: 'issued', createdAt: now, updatedAt: now, issuedAt: now,
+      commissionSnapshot: combat,
+    });
+    delete row.abandonedAt; delete row.startedAt;
+    const opened = await db.open();
+    await new Promise((resolve, reject) => {
+      const tx = opened.db.transaction(['runs'], 'readwrite');
+      tx.objectStore('runs').put(row);
+      tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error);
+    });
+    return (await db.listRuns({ careerId, mode: 'commission', statuses: ['issued', 'active', 'ready-to-submit'] }))
+      .runs.filter((run) => run.commissionId.startsWith('ending.')).map((run) => run.commissionId).sort();
+  })()`);
+  assert.deepEqual(legacyRuns, ['ending.combat', 'ending.research'], Q(legacyRuns));
+  await peer.evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+  await peer.waitFor(`!document.querySelector(${Q(panel)})`);
+  await showTown(peer);
+  await waitForNode(peer, `${panel} [data-ending-conflict="true"] [id="port-resume-ending-combat"]`);
+  assert.equal(await peer.evaluate(`document.querySelectorAll(${Q(panel + ' [data-ending-conflict] [id^="port-resume-ending-"]')}).length`), 2);
+  record('legacy save with two live ending runs offers an explicit way forward in the port', true);
+  await page.evaluate('ArcadeCareer.openCampaign()');
+  await waitForNode(page, '[data-career-panel="world-state"] [data-ending-conflict="true"] [data-ending-resume="combat"]');
+  assert.equal(await page.evaluate(`document.querySelectorAll('[data-career-panel="world-state"] [data-ending-resume]').length`), 2);
+  assert.equal(await page.evaluate(`document.querySelectorAll('[data-career-panel="world-state"] [data-approach]:not([data-ending-resume])').length`), 0);
+  record('legacy save conflict offers the same way forward in the chapter panel', true);
+  await click(peer, `${panel} [data-ending-conflict] [id="port-resume-ending-combat"]`);
+  await peer.waitFor(`location.pathname === '/apps/arcade/games/star-raid.html' && /[?&]career=/.test(location.search)`, { timeout: 15000 });
+  await peer.waitFor(`window.ArcadeCareer?.commissionRun?.commissionId === 'ending.combat'`, { timeout: 15000 });
+  const resolvedRuns = await page.evaluate(`(async () => (await ArcadeCareer.db.listRuns({ careerId: ${Q(seeded.careerId)}, mode: 'commission', statuses: ['issued', 'active', 'ready-to-submit', 'abandoned'] })).runs.filter((row) => row.commissionId.startsWith('ending.')).map((row) => [row.commissionId, row.status, row.runId]).sort())()`);
+  assert.deepEqual(resolvedRuns.map(([id]) => id), ['ending.combat', 'ending.research'], Q(resolvedRuns));
+  assert.ok(['issued', 'active'].includes(resolvedRuns[0][1]), 'chosen route must stay live ' + Q(resolvedRuns));
+  assert.equal(resolvedRuns[1][1], 'abandoned', 'other route must be abandoned ' + Q(resolvedRuns));
+  assert.equal(resolvedRuns[0][2], 'run-runtime-legacy-combat', 'kept route must reuse its original ticket ' + Q(resolvedRuns));
+  record('choosing one route abandons the other and resumes the chosen original ticket', true);
   summary();
 } finally {
   peer?.close();

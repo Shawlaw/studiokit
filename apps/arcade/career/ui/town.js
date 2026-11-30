@@ -1576,10 +1576,6 @@
       parent.appendChild(control);
       return control;
     };
-    if (ending.conflict) {
-      wrap.appendChild(portTextNode(doc, 'ac-career-ui__caption', '终局记录需要重新核对，暂不能继续签发。'));
-      return wrap;
-    }
     if (scene.actionKind === 'view-ending-choice' || scene.actionKind === 'ending-result') {
       const progress = scene.actionKind === 'view-ending-choice';
       button(wrap, cleanText(scene.actionLabel) || '继续阅读', progress ? 'port-view-ending-choice' : 'port-view-epilogue', async () => {
@@ -1689,6 +1685,49 @@
     return note;
   }
 
+  /**
+   * 旧档收敛：0.18–0.24.3 的港口不按 live run 禁用终局，玩家可能留下多条 live 终局 run。
+   * 给玩家一条明确出路——选一条继续，其余原票作废。与场景是否已读无关，始终渲染在港口主内容区。
+   */
+  function portEndingConflictNode(context, state, components, story, status) {
+    const flow = isObject(story) && isObject(story.endingFlow) ? story.endingFlow : null;
+    const conflicts = flow && flow.conflict === true && Array.isArray(flow.conflictingApproaches)
+      ? flow.conflictingApproaches.filter((row) => isObject(row) && cleanText(row.approach)) : [];
+    if (!conflicts.length) return null;
+    const doc = docOfPort();
+    const note = doc.createElement('div');
+    note.className = 'ac-career-ui__stack ac-career-ui__stack--small';
+    note.setAttribute('data-ending-conflict', 'true');
+    note.appendChild(portTextNode(doc, 'ac-career-ui__caption', '检测到不止一条进行中的终局路线。请选一条继续，其余的会被放弃。'));
+    conflicts.forEach((row) => {
+      const approach = cleanText(row.approach);
+      const label = cleanText(row.title) ? '继续「' + cleanText(row.title) + '」' : '继续这条路';
+      const control = components.PrimaryAction({
+        id: 'port-resume-ending-' + approach,
+        label,
+        kind: 'primary',
+        ariaLabel: label,
+        onClick: async () => {
+          if (typeof context.resolveEndingConflict !== 'function') {
+            setPortStatus(status, '这次没能出发，请再试一次。');
+            return { ok: false };
+          }
+          const resolved = await context.resolveEndingConflict(approach);
+          if (resolved?.ok !== true) {
+            setPortStatus(status, playerErrorText(context, resolved?.reason, '这次没能出发，请再试一次。'));
+            return resolved;
+          }
+          const result = await context.startEnding(approach);
+          if (result?.ok !== true) setPortStatus(status, playerErrorText(context, result?.reason, '这次没能出发，请再试一次。'));
+          return result;
+        },
+      });
+      control.setAttribute('data-approach', approach);
+      note.appendChild(control);
+    });
+    return note;
+  }
+
   function portContentNode(context, state, view, components) {
     const phase = state.phase;
     const stack = docOfPort();
@@ -1773,6 +1812,9 @@
     const status = portTextNode(stack, 'ac-career-ui__caption', '');
     status.setAttribute('role', 'status');
     status.hidden = true;
+    /* 旧档多条 live 终局：出路放在最前，且不依赖场景是否已读。 */
+    const endingConflict = portEndingConflictNode(context, state, components, story, status);
+    if (endingConflict) content.appendChild(endingConflict);
     Object.keys(continuations).filter((id) => id !== nextId).forEach((id) => {
       const action = components.SecondaryAction({
         label: continuationLabel(portFindCommission(view, id)),

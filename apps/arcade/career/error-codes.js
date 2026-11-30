@@ -57,6 +57,16 @@
       action: 'retry',
       label: '再试一次'
     }),
+    occupied: Object.freeze({
+      text: '已经有一条终局路线在进行中，先把它走完。',
+      action: 'return',
+      label: '回港口看看'
+    }),
+    'already-resolved': Object.freeze({
+      text: '星塔的事已经有了结果，港口会记住你当时的选择。',
+      action: 'return',
+      label: '回港口看看'
+    }),
     refresh: Object.freeze({
       text: '港口的内容刚更新过，刷新页面后再继续。',
       action: 'refresh',

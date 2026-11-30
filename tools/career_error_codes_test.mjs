@@ -19,6 +19,8 @@ const CODES = Object.freeze([
   'storage-failed',
   'network-offline',
   'ending-unavailable',
+  'occupied',
+  'already-resolved',
   'refresh',
   'unknown'
 ]);
@@ -31,6 +33,8 @@ const DEFAULT_ACTIONS = Object.freeze({
   'storage-failed': 'retry',
   'network-offline': 'retry',
   'ending-unavailable': 'retry',
+  occupied: 'return',
+  'already-resolved': 'return',
   refresh: 'refresh',
   unknown: 'retry'
 });

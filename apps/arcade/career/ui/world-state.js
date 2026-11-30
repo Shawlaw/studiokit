@@ -1425,7 +1425,7 @@
     const activeEnding = !endingChosen && snapshot && snapshot.endingRuns.length === 1
       ? snapshot.endingRuns[0].approach : null;
     const conflictingEndings = !endingChosen && snapshot && snapshot.endingRuns.length > 1;
-    const model = { chapters: chapters, endings: [], endingChosen: endingChosen, activeEnding: activeEnding, conflictingEndings: conflictingEndings, endingVisible: false, epilogue: null, currentChapter: '' };
+    const model = { chapters: chapters, endings: [], endingChosen: endingChosen, activeEnding: activeEnding, conflictingEndings: conflictingEndings, endingRuns: snapshot && snapshot.endingRuns ? snapshot.endingRuns : [], endingVisible: false, epilogue: null, currentChapter: '' };
     model.endings = buildEndings(model, context, snapshot, content, flags, endingChosen);
     model.endings.forEach((entry) => {
       if (activeEnding) entry.available = entry.approach === activeEnding;
@@ -2016,7 +2016,46 @@
         return section;
       }
       if (model.conflictingEndings) {
-        section.appendChild(make('p', 'ac-career-world__notice', '终局记录需要重新核对，暂不能继续签发。'));
+        /* 旧档收敛：0.18–0.24.3 可能留下多条 live 终局 run。给玩家一条明确出路——
+           选一条继续，其余原票作废；不删数据，也不替玩家决定保留哪条。 */
+        section.appendChild(make('p', 'ac-career-world__notice', '检测到不止一条进行中的终局路线。请选一条继续，其余的会被放弃。'));
+        const resolver = liveContext && typeof liveContext.resolveEndingConflict === 'function'
+          ? liveContext.resolveEndingConflict : null;
+        const starter = endingStarterOf(liveContext);
+        const conflictActions = make('div', 'ac-career-world__endings-actions');
+        model.endingRuns.forEach((run) => {
+          const entry = model.endings.find((row) => row.approach === run.approach);
+          const button = make('button', 'ac-career-btn ac-career-btn--primary', '继续「' + (entry ? entry.title : run.approach) + '」');
+          button.type = 'button';
+          button.setAttribute('data-approach', run.approach);
+          button.setAttribute('data-ending-resume', run.approach);
+          button.setAttribute('aria-label', '继续「' + (entry ? entry.title : run.approach) + '」终局');
+          if (!resolver || !starter || !careerIdOf(liveContext)) {
+            button.disabled = true;
+            button.setAttribute('aria-disabled', 'true');
+          }
+          button.addEventListener('click', function () {
+            if (button.disabled) return;
+            button.disabled = true;
+            Promise.resolve()
+              .then(function () { return resolver(run.approach); })
+              .then(function (result) {
+                if (!isObject(result) || result.ok !== true) {
+                  setStatus(STATUS_FAILED);
+                  announce(STATUS_FAILED);
+                  if (button.isConnected) button.disabled = false;
+                  return;
+                }
+                startEnding(run.approach, button);
+              }, function () {
+                setStatus(STATUS_FAILED);
+                announce(STATUS_FAILED);
+                if (button.isConnected) button.disabled = false;
+              });
+          }, false);
+          conflictActions.appendChild(button);
+        });
+        section.appendChild(conflictActions);
         return section;
       }
       if (model.activeEnding) {

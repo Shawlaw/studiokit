@@ -1813,6 +1813,56 @@
     }).then((res) => (res.ok ? res.result : failure(res.reason, res.error)));
   }
 
+  /**
+   * 旧档收敛：0.18–0.24.3 的港口不按 live run 禁用终局，玩家可能留下多条 live 终局 run，
+   * 升级后会被单终局守卫判为冲突而无路可走。玩家显式选一条继续时调用：
+   * - 同一 readwrite 事务内把其余 live 终局 run 标记为 abandoned（原票作废、不可再结算）；
+   * - 保留的那条不改动，随后 commission.start 会按同委托复用它；
+   * - 不删任何行、不发奖、不碰已结算的 C5/终局记录；保留项不是 live 终局时零写入。
+   */
+  function resolveEndingConflict(input) {
+    const core = coreApi();
+    if (!core) return Promise.resolve(failure('core-unavailable'));
+    const options = isObject(input) ? input : {};
+    const careerId = core.isValidCareerId(options.careerId) ? options.careerId : null;
+    const keepId = typeof options.commissionId === 'string' ? options.commissionId : '';
+    if (!careerId || !ENDING_APPROACHES.some((approach) => endingMarkerNode(approach) === keepId)) {
+      return Promise.resolve(failure('bad-request'));
+    }
+    return txRun(['state', 'runs'], 'readwrite', (ctx) => {
+      assertCareerWritable(ctx, 'resolve-ending-conflict');
+      assertCareerActive(ctx, careerId, 'resolve-ending-conflict');
+      ctx.bind(ctx.store('runs').getAll(), (rows) => {
+        const liveEnding = (Array.isArray(rows) ? rows : []).filter((row) =>
+          isObject(row) && row.careerId === careerId && row.mode === COMMISSION_MODE &&
+          ENDING_APPROACHES.some((approach) => endingMarkerNode(approach) === row.commissionId) &&
+          (RUN_LIVE_STATUS.includes(row.status) || row.status === 'ready-to-submit')
+        );
+        const keep = liveEnding.find((row) => row.commissionId === keepId);
+        if (!keep) {
+          ctx.done({ ok: false, reason: 'keep-not-live', live: liveEnding.map((row) => row.commissionId) });
+          return;
+        }
+        const others = liveEnding.filter((row) => row !== keep);
+        if (!others.length) {
+          ctx.done({ ok: true, duplicate: true, kept: keep, abandoned: [] });
+          return;
+        }
+        const at = nowIso();
+        const tasks = others.map((row) => (next) => {
+          /* 与 commission-core.abandon 写出的行同形：status + abandonedAt。 */
+          ctx.bind(ctx.store('runs').put(Object.assign({}, row, { status: 'abandoned', abandonedAt: at, updatedAt: at })), next);
+        });
+        sequence(tasks, () => ctx.done({
+          ok: true,
+          duplicate: false,
+          kept: keep,
+          abandoned: others.map((row) => row.commissionId),
+        }));
+      });
+    }).then((res) => (res.ok ? res.result : failure(res.reason, res.error)));
+  }
+
   function getRun(runId) {
     const core = coreApi();
     if (!core || !core.isValidRunId(runId)) return Promise.resolve(null);
@@ -3695,6 +3745,7 @@
     createRun,
     listRuns,
     getRun,
+    resolveEndingConflict,
     updateRun,
     getClaim,
     settleAndClaim,

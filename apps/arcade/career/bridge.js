@@ -3817,17 +3817,31 @@
               previewApproach = request.endingPreview;
             }
           }
+          /* 旧档可能有多条 live 终局 run（0.18–0.24.3 港口不按 live run 禁用）：
+             把在途路线连同公开标题投影给 UI，让玩家显式选一条继续。 */
+          var titleByApproach = {};
+          try {
+            var optionView = endingModule && typeof endingModule.endingOptions === 'function'
+              ? endingModule.endingOptions(snapshotInput) : null;
+            (optionView && Array.isArray(optionView.endings) ? optionView.endings : []).forEach(function (row) {
+              if (isObject(row) && typeof row.approach === 'string') titleByApproach[row.approach] = row.title || null;
+            });
+          } catch (err) { titleByApproach = {}; }
         }
         projection.story.endingFlow = {
           activeApproach: activeApproach,
           previewApproach: previewApproach,
           conflict: !!(endingRoute && endingRoute.reason === 'conflicting-runs'),
+          conflictingApproaches: (Array.isArray(endingRuns) ? endingRuns : []).map(function (run) {
+            var liveApproach = String(run.commissionId || '').slice('ending.'.length);
+            return { approach: liveApproach, title: titleByApproach[liveApproach] || null };
+          }),
           ready: !!(endingRoute && endingRoute.ok === true),
         };
       }
       var cursorRow = state && isObject(state.narrativeCursor) ? state.narrativeCursor : {};
       var readIds = Array.isArray(cursorRow.storyReadSceneIds) ? cursorRow.storyReadSceneIds.slice() : [];
-      var scene = storyModule.select({
+      var selectBase = {
         content: internal.storyCampaignContent,
         facts: {
           'discovery.triggered': !!(state && isObject(state.clues) && Object.keys(state.clues).length),
@@ -3840,9 +3854,19 @@
         cursor: { sceneId: cursorRow.storySceneId || null, readSceneIds: readIds },
         chapterPlan: chapterPlan,
         endingRoute: endingRoute,
+      };
+      var scene = storyModule.select(Object.assign({}, selectBase, {
         sceneId: previewApproach || activeApproach ? 'c5.' + (previewApproach || activeApproach) + '.prelude' : undefined,
         intent: previewApproach || activeApproach ? 'reread' : undefined,
-      });
+      }));
+      /* 终局三选一在「C4 已完成、无在途终局」时必须始终可达：短视口的「展开剧情」会把
+         c5.choice 记为已读，否则「返回三种方案」或终局失败后回到港口都再看不到三选一。 */
+      if (scene && scene.fallback && scene.fallback.reason === 'scene-already-read'
+        && request && request.surface === 'port' && endingRoute && endingRoute.state === 'choice-required'
+        && !previewApproach && !activeApproach) {
+        var choiceReread = storyModule.select(Object.assign({}, selectBase, { sceneId: 'c5.choice', intent: 'reread' }));
+        if (choiceReread && choiceReread.sceneId === 'c5.choice' && !choiceReread.fallback) scene = choiceReread;
+      }
       if (scene && scene.sceneId && !scene.fallback) projection.story.scene = scene;
       if (continuityModule && internal.storyContinuityContent) {
         await attachContinuity(projection, continuityModule, snapshotInput, request, rows, accepted, cursorRow);
@@ -5202,6 +5226,7 @@
       chapters: internal.chapterFiles ? clone(internal.chapterFiles) : null,
       openCampaign: openCampaign,
       startEnding: startEnding,
+      resolveEndingConflict: resolveEndingConflict,
       openMarket: openMarket,
       openWorkshop: openWorkshop,
       commissionRun: internal.commissionRun ? clone(internal.commissionRun) : null,
@@ -5601,6 +5626,7 @@
             ending: readGlobal('ending') || null,
             openCampaign: openCampaign,
             startEnding: startEnding,
+            resolveEndingConflict: resolveEndingConflict,
             openMarket: openMarket,
             openWorkshop: openWorkshop,
             commissionRun: internal.commissionRun ? clone(internal.commissionRun) : null,
@@ -5767,6 +5793,31 @@
         warnOnce('ending-start', err);
         return { ok: false, reason: 'ending-error' };
       });
+  }
+
+  /**
+   * 旧档收敛：多条 live 终局 run 时，玩家显式选一条继续。其余在 career-db 的单事务内
+   * 标记为放弃；保留的原票随后由 startEnding 按同委托复用。不删行、不发奖。
+   */
+  function resolveEndingConflict(approach) {
+    return requireCareerWritable().then(function (gate) {
+      if (!gate.ok) {
+        announceToUser(gate.message);
+        return gate;
+      }
+      var db = readGlobal('db');
+      if (typeof approach !== 'string' || !/^(combat|research|rescue)$/.test(approach)
+        || !db || typeof db.resolveEndingConflict !== 'function') {
+        return { ok: false, reason: 'ending-conflict-unavailable' };
+      }
+      return db.resolveEndingConflict({
+        careerId: internal.commissionLastCareerId || null,
+        commissionId: 'ending.' + approach,
+      });
+    }).catch(function (err) {
+      warnOnce('ending-conflict', err);
+      return { ok: false, reason: 'ending-conflict-failed' };
+    });
   }
 
   /** 0.16：职业 run 的只读装备/钱包快照，供星海生涯战斗读取（不写库、不改旧机库）。 */
@@ -6571,6 +6622,7 @@
     api.openWorkshop = openWorkshop;
     api.openCampaign = openCampaign;
     api.startEnding = startEnding;
+    api.resolveEndingConflict = resolveEndingConflict;
     api.campaign = readGlobal('campaign') || null;
     api.ending = readGlobal('ending') || null;
     api.materials = readGlobal('materials') || null;

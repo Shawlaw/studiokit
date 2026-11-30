@@ -1559,6 +1559,60 @@ async function runChromeChecks(cdp) {
     assert(result.assets.profiles.length === 0 && result.assets.runs.length === 0 && result.assets.claims.length === 0, '阅读写入产生业务事件或资产');
     return 'future-profession-version / zero write';
   });
+
+  await check('B31 resolveEndingConflict 旧档双 live 终局：保留所选、放弃其余、不删行不发奖', async () => {
+    const result = await pageEval(
+      cdp,
+      `await db.resetDiscovery();
+       const career = await db.ensureCareer({ originGameId: 'pendulum-tower' });
+       const careerId = career.careerId;
+       await db.putQuests(careerId, [{ nodeId: 'story:C4.city_power_restored', kind: 'story-flag', status: 'cleared', flags: ['C4.city_power_restored'] }]);
+       /* 模拟 0.18–0.24.3 旧档：绕过新守卫，直接向 runs store 写两条 live 终局 run。 */
+       const opened = await db.open();
+       const legacy = ['combat', 'research'].map((approach) => ({
+         runId: 'legacy-ending-' + approach, ticketId: 'legacy-ending-' + approach, careerId, gameId: approach === 'combat' ? 'star-raid' : 'merge-2048',
+         commissionId: 'ending.' + approach, nonce: 'legacy-nonce-' + approach, mode: 'commission', sourceMode: 'commission',
+         status: 'issued', createdAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-01T00:00:00.000Z', schemaVersion: 1
+       }));
+       await new Promise((resolve, reject) => {
+         const tx = opened.db.transaction(['runs'], 'readwrite');
+         legacy.forEach((row) => tx.objectStore('runs').put(row));
+         tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error);
+       });
+       const snapshot = async () => {
+         const all = await db.exportAll();
+         const p = all.payload;
+         return {
+           runs: p.runs.filter((row) => row.careerId === careerId).map((row) => [row.commissionId, row.status, row.nonce]).sort(),
+           claims: p.claims.length, ledgers: p.ledgers.length,
+           quests: p.quests.filter((row) => row.careerId === careerId).map((row) => row.nodeId).sort(),
+         };
+       };
+       const before = await snapshot();
+       const bad = await db.resolveEndingConflict({ careerId, commissionId: 'ending.rescue' });
+       const afterBad = await snapshot();
+       const resolved = await db.resolveEndingConflict({ careerId, commissionId: 'ending.research' });
+       const after = await snapshot();
+       const again = await db.resolveEndingConflict({ careerId, commissionId: 'ending.research' });
+       const afterAgain = await snapshot();
+       const reused = await db.createRun({ runId: 'reuse-research', careerId, gameId: 'merge-2048', commissionId: 'ending.research', mode: 'commission', sourceMode: 'commission', status: 'issued', nonce: 'new-nonce' });
+       const blocked = await db.createRun({ runId: 'blocked-rescue', careerId, gameId: 'star-raid', commissionId: 'ending.rescue', mode: 'commission', sourceMode: 'commission', status: 'issued', nonce: 'new-nonce-2' });
+       return { before, bad, afterBad, resolved, after, again, afterAgain, reused, blocked };`,
+    );
+    assert(result.before.runs.length === 2 && result.before.runs.every(([, status]) => status === 'issued'), '旧档夹具=' + JSON.stringify(result.before));
+    assert(!result.bad.ok && result.bad.reason === 'keep-not-live', '保留项非 live 终局未拒绝=' + JSON.stringify(result.bad));
+    assert(sameJson(result.before, result.afterBad), '拒绝路径仍改写存档');
+    assert(result.resolved.ok === true && result.resolved.duplicate === false, '收敛失败=' + JSON.stringify(result.resolved));
+    assert(sameJson(result.resolved.abandoned, ['ending.combat']), 'abandoned=' + JSON.stringify(result.resolved.abandoned));
+    assert(result.after.runs.length === 2, '收敛删除了 run 行');
+    assert(sameJson(result.after.runs, [['ending.combat', 'abandoned', 'legacy-nonce-combat'], ['ending.research', 'issued', 'legacy-nonce-research']]), '收敛后 runs=' + JSON.stringify(result.after.runs));
+    assert(result.after.claims === result.before.claims && result.after.ledgers === result.before.ledgers && sameJson(result.after.quests, result.before.quests), '收敛发了奖或改了章节记录 ' + JSON.stringify({ before: result.before, after: result.after }));
+    assert(result.again.ok === true && result.again.duplicate === true && result.again.abandoned.length === 0, '重复收敛=' + JSON.stringify(result.again));
+    assert(sameJson(result.after, result.afterAgain), '重复收敛改写存档');
+    assert(result.reused.ok === true && result.reused.duplicate === true && result.reused.reused === true && result.reused.run.runId === 'legacy-ending-research', '收敛后同路线应复用原票=' + JSON.stringify(result.reused));
+    assert(!result.blocked.ok && result.blocked.reason === 'occupied', '收敛后异路线仍应被拒绝=' + JSON.stringify(result.blocked));
+    return 'kept research / abandoned combat / reused original ticket';
+  });
 }
 
 /* ------------------------------------------------------------------ *
