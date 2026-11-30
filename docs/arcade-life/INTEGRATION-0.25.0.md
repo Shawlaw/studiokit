@@ -3,7 +3,7 @@
 - 版本链：0.25.0 / SW `studiokit-arcade-0.25.0-v1`
 - 基线：0.24.6 任务状态提交 `6f83b8b`（0.24.6 候选为 `3098af0`）；集成分支 `feat/arcade-0.25.0`
 - 设计 / 回滚：[`DESIGN-0.25.0.md`](../../apps/arcade/DESIGN-0.25.0.md)
-- 状态：APPROVE_PENDING_RELEASE / 候选 `f0965eb`；旧 `1415a56` APPROVE 不适用于本轮修复；未 push、未发布，`PUBLISH_TO_MAIN` 未授权
+- 状态：RELEASE_PASSED / GATE_PASSED / RELEASE_READY（候选 `db21aee`，`release passed (not full)`）；未 push、未发布，`PUBLISH_TO_MAIN` 未授权
 
 ## 1. D00 映射冻结
 
@@ -66,10 +66,10 @@ Owner 要求继续复查并修复后，独立探针复现并修复以下问题�
 - 28 个 SVG 全部接入：9 个场景、3 个人物肖像、16 个职业图标；URL 保持项目相对。
 - 正式门禁注册表补入 0.24.4–0.25.0 新增 action/story/loader/migration/recovery/profession-state 测试，以及 `career_db`、跨职业到港、同路线互斥和真实 story runtime Chrome 门禁。
 
-当前已执行：aggregate static PASS（0 failed）、story runtime 9/9（含真实 issued run 前后 E02 门禁）、DB 45/45、profession DB 37/37、continuity 9/9、scenes 30/30、ending reducer 35/35、components 282/282、style 15/15。独立复审先给出 1 个发布阻断：`commission-start` 回响曾仅凭可接委托出现。修复为只接受 `snapshot.runs` 中 issued/active/ready-to-submit 的真实委托触发，并在 runtime 门禁新增 before/after 断言；复审确认阻断关闭。L3 release profile 正在对候选 `f0965eb` 执行；旧 `career_world_state_test.mjs` 的信箱入口断言在 `95c95f8` 基线同样失败，未冒充本轮通过。
+最终候选 `db21aee` 的 L3 release profile 已于 3275.512s 内完成：76/76 gates PASS，`release passed (not full)`。其中包含 aggregate static 0 failed、96 static 34/34 与 E2E 16/16 games / 96/96 tiers / 3792/3792 checks、mobile 336/336、smoke 120/120、voluntary end 46/46、cross-profession arrival 10/10、story runtime 9/9、full flow 660/660 与 PWA 18/18。首次聚合发现 4 项旧断言/时序问题，逐项修复后重跑全 profile 全绿；独立复审确认最终断言未削弱，已关闭 commission-start 误触发与暂停分数采样两个复审问题。证据日志：`D:\LocalAgentWorkspace\Arcade-Career-Next\0250-release-final3.log`。
 
 ## 4. 未运行 / 未验证
 
-- L3 release / full profile：NOT_RUN（本版本未获发布授权）。
-- 真机 / 真人试玩：UNVERIFIED。
-- 未 push、未 tag、未部署、未改变仓库可见性。
+- L3 release profile：PASS，76/76，`release passed (not full)`（候选 `db21aee`）
+- full profile / 真机 / 真人试玩：UNVERIFIED。未 push、未 tag、未部署、未改变仓库可见性。
+- 旧 `career_world_state_test.mjs` 的信箱入口断言在 `95c95f8` 基线同样失败，未纳入 release profile，未冒充本轮通过。
