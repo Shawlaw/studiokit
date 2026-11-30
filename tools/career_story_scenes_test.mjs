@@ -366,12 +366,14 @@ test('endingReducer selected route projection can provide the selected approach'
     cursor: read('c4.light')
   });
   assert.equal(scene.sceneId, 'c5.research.prelude');
-  const unselected = select({
-    facts: throughC4(),
-    endingRoute: { approach: 'research', state: 'choice-required', resolved: false },
-    cursor: read('c4.light')
-  });
-  assert.equal(unselected.sceneId, 'c5.choice');
+  for (const state of ['choice-required', 'confirmation-required', 'available', '']) {
+    const unselected = select({
+      facts: throughC4(),
+      endingRoute: { approach: 'research', state, resolved: false },
+      cursor: read('c4.light')
+    });
+    assert.equal(unselected.sceneId, 'c5.choice', state);
+  }
 });
 
 test('three endings require both committed C5 and matching ending facts', () => {

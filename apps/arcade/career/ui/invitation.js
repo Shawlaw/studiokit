@@ -31,6 +31,18 @@
     return String(value).replace(/\u00a0/g, ' ').replace(/[ \t\r\n]+/g, ' ').trim();
   }
 
+  function portraitUrl(context, name) {
+    const manifest = context && Array.isArray(context.storyAssets) ? context.storyAssets : [];
+    const label = cleanText(name);
+    const asset = manifest.find((row) => isObject(row) && row.kind === 'portrait' && label.indexOf(cleanText(row.label).split(' ')[0]) >= 0);
+    const file = cleanText(asset && asset.file);
+    if (!/^assets\/portrait-[a-z0-9-]+\.svg$/.test(file)) return '';
+    const careerDir = cleanText(context.careerDir);
+    if (/^https?:\/\//i.test(careerDir)) return careerDir.replace(/\/?$/, '/') + 'art/' + file;
+    const base = cleanText(context.base) || './';
+    return base.replace(/\/?$/, '/') + 'career/art/' + file;
+  }
+
   function componentsOf(context) {
     if (isObject(context) && isObject(context.uiComponents) && typeof context.uiComponents.CareerShell === 'function') return context.uiComponents;
     return root.ArcadeCareerUI && root.ArcadeCareerUI.components;
@@ -75,12 +87,12 @@
     return normalizeInvitation(raw, clueId);
   }
 
-  async function readView(context, surface) {
+  async function readView(context, surface, arrivalGameId) {
     const reader = typeof context.careerView === 'function'
       ? context.careerView
       : isObject(context.api) && typeof context.api.careerView === 'function' ? context.api.careerView : null;
     if (!reader) return null;
-    try { return await reader.call(context, { surface: surface === 'port' ? 'port' : 'letter' }); } catch (err) { return null; }
+    try { return await reader.call(context, { surface: surface === 'port' ? 'port' : 'letter', arrivalGameId }); } catch (err) { return null; }
   }
 
   function identityEstablished(context, view) {
@@ -155,7 +167,7 @@
     /* An accepted first arrival still needs its first work row, and the letter
        surface is forbidden to disclose commissions. Only the persisted
        first-arrival marker (or the legacy origin handoff) may widen the read. */
-    const view = await readView(ctx, pendingFirstArrival ? 'port' : 'letter');
+    const view = await readView(ctx, pendingFirstArrival ? 'port' : 'letter', pendingFirstArrival ? invitation.gameId : undefined);
     const established = identityEstablished(ctx, view);
     const acceptedResult = isObject(opts.acceptedResult) ? opts.acceptedResult : null;
     const accepted = invitation.state === 'accepted' || !!(acceptedResult && acceptedResult.ok === true);
@@ -168,15 +180,16 @@
     const copy = ctx.storyCopy && isObject(ctx.storyCopy.professions) ? ctx.storyCopy.professions[invitation.gameId] : null;
     if (isObject(copy)) {
       const formalIntro = mode === 'freshIntro'
-        ? (pendingFirstArrival ? copy.firstArrival : copy.firstLetter)
+        ? (pendingFirstArrival ? (originGameId && originGameId !== invitation.gameId ? copy.laterArrival : copy.firstArrival) : copy.firstLetter)
         : copy.laterLetter;
       narrative.freshIntro = typeof formalIntro === 'string' && formalIntro ? [formalIntro] : narrative.freshIntro;
       narrative.existingIntro = typeof copy.laterLetter === 'string' && copy.laterLetter ? copy.laterLetter : narrative.existingIntro;
-      narrative.npc = typeof copy.roleLabel === 'string' && copy.roleLabel ? copy.roleLabel : narrative.npc;
+      narrative.roleLabel = copy.roleLabel;
+      narrative.defer = copy.defer;
+      narrative.repeat = copy.repeat;
       narrative.acceptLabel = typeof copy.acceptedLabel === 'string' && copy.acceptedLabel ? copy.acceptedLabel : narrative.acceptLabel;
       narrative.deferLabel = typeof copy.deferLabel === 'string' && copy.deferLabel ? copy.deferLabel : narrative.deferLabel;
       narrative.retry = typeof copy.retry === 'string' && copy.retry ? copy.retry : narrative.retry;
-      narrative.repeat = typeof copy.repeat === 'string' && copy.repeat ? copy.repeat : narrative.repeat;
     }
     const intro = paragraphsOf(narrative[mode]);
     const firstCommission = created ? projectedCommission(view, invitation, narrative) : null;
@@ -305,10 +318,15 @@
     const npc = components.NPCDialogue({
       name: cleanText(model.narrative.npcName) || cleanText(model.invitation.sender) || '旧港来信',
       paragraphs: model.paragraphs,
-      avatar: { kind: 'user' },
+      avatar: { kind: 'user', src: portraitUrl(state.context, cleanText(model.narrative.npcName) || cleanText(model.invitation.sender)) },
       state: model.mode === 'freshIntro' ? 'first' : 'optional',
     });
     body.appendChild(npc);
+    const echo = model.view?.story?.continuity?.[0];
+    if (echo && typeof components.ContinuityNote === 'function') {
+      const note = components.ContinuityNote({ ...echo, markRead: state.context.markStoryRead });
+      if (note) body.appendChild(note);
+    }
     if (status) {
       const note = doc.createElement('p');
       note.className = 'ac-career-ui__caption';

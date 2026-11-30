@@ -585,14 +585,14 @@
     return node;
   }
 
-  function requestPortCareerView(context, surface) {
+  function requestPortCareerView(context, surface, endingPreview) {
     const provider = typeof context === 'object' && context && typeof context.careerView === 'function'
       ? context.careerView
       : portOpenMethod(context, 'careerView');
     if (typeof provider !== 'function') return Promise.resolve(null);
     let result = null;
     try {
-      result = provider({ surface: surface });
+      result = provider({ surface: surface, endingPreview: surface === 'port' ? endingPreview : undefined });
     } catch (err) {
       return Promise.resolve(null);
     }
@@ -617,6 +617,7 @@
       journalFilter: null,
       crossoverAttempted: false,
       crossover: null,
+      endingPreview: null,
       context: null,
     };
   }
@@ -911,7 +912,6 @@
       || cleanText(narrative.storySummary)
       || cleanText(row && row.summary)
       || cleanText(row && row.objectiveText)
-      || cleanText(story.recovery && story.recovery.text)
       || (alternative && alternative.offer);
     let action = null;
     const commitRead = () => {
@@ -946,9 +946,7 @@
         onClick: () => commitRead().then(() => runNextAction(context, actionV2, status)),
       };
     }
-    if (isObject(story.scene) && Array.isArray(story.scene.choices) && story.scene.choices.length) {
-      action = null;
-    }
+    if (portEndingScene(story.scene)) action = null;
     return {
       eyebrow: cleanText(narrative.storyEyebrow) || '正在发生的故事',
       title: safePlayerReason(title) || PORT_EMPTY_TITLE,
@@ -1053,6 +1051,12 @@
     return playerError(context, code, fallback).text;
   }
 
+  function setPortStatus(status, text) {
+    if (!status) return;
+    status.textContent = text;
+    status.hidden = !text;
+  }
+
   async function startPortCommission(context, commissionId, { continuing = false, status } = {}) {
     const id = idText(commissionId);
     const commission = commissionOf(context);
@@ -1084,8 +1088,17 @@
         retry.type = 'button';
         retry.setAttribute('data-career-retry', '');
         retry.className = 'ac-career-ui__action ac-career-ui__action--secondary';
-        retry.textContent = '重新试一次';
-        retry.addEventListener('click', () => startPortCommission(context, id, { continuing, status }));
+        retry.textContent = code === 'ticket-mismatch' ? '重新读取存档' : '重新试一次';
+        retry.addEventListener('click', async () => {
+          if (code === 'ticket-mismatch' && typeof context.rereadCareerRecords === 'function') {
+            const refreshed = await context.rereadCareerRecords();
+            if (refreshed?.ok === true && typeof context.openTown === 'function') return context.openTown();
+            setPortStatus(status, '工作记录暂时读不到，请再试一次。');
+            return refreshed;
+          }
+          if (code === 'catalog-unavailable' && typeof context.retryCareerCatalog === 'function') await context.retryCareerCatalog();
+          return startPortCommission(context, id, { continuing, status });
+        });
         parent.appendChild(retry);
       }
     }
@@ -1225,10 +1238,17 @@
         professionId: professionId,
         displayName: cleanText(entry.displayName),
         icon: cleanText(entry.domain) === 'nature' ? 'pick' : (cleanText(entry.domain) === 'adventure' ? 'scroll' : 'gem'),
+        iconSrc: cleanText(entry.storyIconSrc),
         state: paused ? 'paused' : (rows.length ? 'active' : 'optional'),
+        recoveryText: entry.storyRecovery?.text,
         commissions: paused ? [] : rows,
         expanded: !!state.expanded[professionId],
-        onStart: (commissionId) => startPortCommission(context, commissionId),
+        onStart: (commissionId, recoveryAction) => {
+          if (recoveryAction === 'view-chapters') return context.openCampaign();
+          return startPortCommission(context, commissionId, { continuing: recoveryAction === 'resume' || recoveryAction === 'submit' });
+        },
+        openReceipt: context.openCommittedReceipt,
+        markRead: context.markStoryRead,
         onPause: (targetId, nextPaused) => pausePortProfession(context, targetId, nextPaused).then(() => {
           if (!state.alive) return { ok: false };
           /* 等投影重绘完成后再回焦：同一 data-work-pause 控件在搁置/恢复两态都存在。 */
@@ -1268,7 +1288,12 @@
         icon: 'check',
         state: 'optional',
         commissions: worldRows,
-        onStart: (commissionId) => startPortCommission(context, commissionId),
+        onStart: (commissionId, recoveryAction) => {
+          if (recoveryAction === 'view-chapters') return context.openCampaign();
+          return startPortCommission(context, commissionId, { continuing: recoveryAction === 'resume' || recoveryAction === 'submit' });
+        },
+        openReceipt: context.openCommittedReceipt,
+        markRead: context.markStoryRead,
       });
       worldCard.setAttribute('data-port-profession', 'world');
       const doc = docOfPort();
@@ -1450,6 +1475,17 @@
     }
   }
 
+  function portAssetUrl(context, asset) {
+    const file = cleanText(asset && asset.file);
+    if (!/^assets\/[a-z0-9-]+\.svg$/.test(file)) return '';
+    const careerDir = cleanText(context && context.careerDir);
+    if (/^https?:\/\//i.test(careerDir)) return careerDir.replace(/\/?$/, '/') + 'art/' + file;
+    const win = portRootWindow();
+    const fallbackBase = win && /\/games\//.test(String(win.location && win.location.pathname)) ? '../' : './';
+    const base = cleanText(context && context.base) || fallbackBase;
+    return base.replace(/\/?$/, '/') + 'career/art/' + file;
+  }
+
   function portStorySceneNode(scene, context) {
     if (!isObject(scene) || !Array.isArray(scene.paragraphs) || !scene.paragraphs.length) return null;
     const doc = docOfPort();
@@ -1473,6 +1509,8 @@
       image.src = assetUrl;
       const manifest = context && Array.isArray(context.storyAssets) ? context.storyAssets : [];
       const asset = manifest.find((row) => isObject(row) && cleanText(row.condition) === assetKey);
+      const resolvedAssetUrl = portAssetUrl(context, asset);
+      if (resolvedAssetUrl) image.src = resolvedAssetUrl;
       image.alt = cleanText(asset && asset.label) || '剧情场景插图';
       section.appendChild(image);
     }
@@ -1510,52 +1548,80 @@
     return section;
   }
 
-  function portStorySceneActions(scene, context, story, status) {
+  function portEndingScene(scene) {
+    return isObject(scene) && ['view-ending-choice', 'ending-choice', 'ending-start', 'ending-result', 'free-life'].includes(scene.actionKind);
+  }
+
+  function portStorySceneActions(scene, context, story, status, state) {
     if (!isObject(scene)) return null;
     const doc = docOfPort();
     const wrap = doc.createElement('div');
     wrap.className = 'ac-career-ui__stack ac-career-ui__stack--small';
     wrap.setAttribute('data-scene-actions', cleanText(scene.sceneId));
-    const choices = Array.isArray(scene.choices) ? scene.choices.filter((row) => isObject(row) && cleanText(row.approach)) : [];
-    if (choices.length) {
-      const fieldset = doc.createElement('fieldset');
-      fieldset.className = 'ac-career-ui__ending-choices';
-      const legend = doc.createElement('legend');
-      legend.textContent = '选择你要走的路';
-      fieldset.appendChild(legend);
-      let selected = '';
-      choices.forEach((choice) => {
-        const label = doc.createElement('label');
-        label.className = 'ac-career-ui__ending-choice';
-        const radio = doc.createElement('input');
-        radio.type = 'radio';
-        radio.name = 'ac-story-approach-' + cleanText(scene.sceneId).replace(/[^a-z0-9-]/gi, '');
-        radio.value = cleanText(choice.approach);
-        radio.checked = selected ? false : true;
-        if (!selected) selected = radio.value;
-        radio.addEventListener('change', () => { if (radio.checked) selected = radio.value; });
-        label.appendChild(radio);
-        const title = doc.createElement('span');
-        title.className = 'ac-career-ui__ending-choice-title';
-        title.textContent = cleanText(choice.label);
-        label.appendChild(title);
-        if (cleanText(choice.summary)) {
-          const summary = doc.createElement('span');
-          summary.className = 'ac-career-ui__story-summary';
-          summary.textContent = cleanText(choice.summary);
-          label.appendChild(summary);
-        }
-        fieldset.appendChild(label);
+    const ending = isObject(story.endingFlow) ? story.endingFlow : {};
+    const read = () => typeof context.markStoryRead === 'function'
+      ? context.markStoryRead(scene.sceneId) : Promise.resolve({ ok: false });
+    const button = (parent, label, id, onClick, secondary = false) => {
+      const control = doc.createElement('button');
+      control.type = 'button';
+      control.id = id;
+      control.className = secondary ? 'ac-career-ui__action ac-career-ui__action--secondary' : 'ac-career-ui__ending-confirm';
+      control.textContent = label;
+      control.addEventListener('click', async () => {
+        if (control.disabled) return;
+        control.disabled = true;
+        try { await onClick(); } catch (err) { setPortStatus(status, '这一步暂时没能完成，请再试一次。'); }
+        finally { control.disabled = false; }
       });
-      wrap.appendChild(fieldset);
-      const confirm = doc.createElement('button');
-      confirm.type = 'button';
-      confirm.id = 'port-story-' + idText(story.nextAction && story.nextAction.commissionId || story.nextActionV2 && story.nextActionV2.commissionId || 'ending');
-      confirm.className = 'ac-career-ui__ending-confirm';
-      confirm.textContent = '确认这条路';
-      confirm.addEventListener('click', () => Promise.resolve(context.markStoryRead && context.markStoryRead(scene.sceneId))
-        .catch(() => null).then(() => context.startEnding && context.startEnding(selected)));
-      wrap.appendChild(confirm);
+      parent.appendChild(control);
+      return control;
+    };
+    if (ending.conflict) {
+      wrap.appendChild(portTextNode(doc, 'ac-career-ui__caption', '终局记录需要重新核对，暂不能继续签发。'));
+      return wrap;
+    }
+    if (scene.actionKind === 'view-ending-choice' || scene.actionKind === 'ending-result') {
+      const progress = scene.actionKind === 'view-ending-choice';
+      button(wrap, cleanText(scene.actionLabel) || '继续阅读', progress ? 'port-view-ending-choice' : 'port-view-epilogue', async () => {
+        const saved = await read();
+        if (saved?.ok === true) await loadPortData(context, state);
+        else setPortStatus(status, '阅读进度暂时没能保存，请再试一次。');
+      });
+      return wrap;
+    }
+    if (scene.actionKind === 'ending-choice') {
+      for (const choice of Array.isArray(scene.choices) ? scene.choices : []) {
+        const card = doc.createElement('div');
+        card.className = 'ac-career-ui__ending-route';
+        card.appendChild(portTextNode(doc, 'ac-career-ui__ending-choice-title', cleanText(choice.label)));
+        card.appendChild(portTextNode(doc, 'ac-career-ui__caption', cleanText(choice.summary)));
+        button(card, cleanText(choice.actionLabel), 'port-preview-ending-' + cleanText(choice.approach), async () => {
+          state.endingPreview = choice.approach;
+          await loadPortData(context, state);
+        });
+        wrap.appendChild(card);
+      }
+      return wrap;
+    }
+    if (scene.actionKind === 'ending-start' && (ending.activeApproach || ending.previewApproach)) {
+      const approach = ending.activeApproach || ending.previewApproach;
+      button(wrap, ending.activeApproach ? '继续这条路' : '确认后出发', 'port-start-ending-' + approach, async () => {
+        await read();
+        const result = await context.startEnding(approach);
+        if (result?.ok !== true) setPortStatus(status, playerErrorText(context, result?.reason, '这次没能出发，请再试一次。'));
+      });
+      if (!ending.activeApproach) button(wrap, '返回三种方案', 'port-back-ending-choice', () => {
+        state.endingPreview = null;
+        return loadPortData(context, state);
+      }, true);
+      return wrap;
+    }
+    if (scene.actionKind === 'free-life') {
+      button(wrap, '看看你的经历', 'port-view-story-journal', async () => {
+        await read();
+        state.tab = 'journal';
+        renderPortSurface(context, state);
+      });
       return wrap;
     }
     const action = isObject(story && story.nextActionV2) && story.nextActionV2.kind !== 'no-action' ? story.nextActionV2
@@ -1596,6 +1662,33 @@
     return wrap.childNodes.length ? wrap : null;
   }
 
+  function portRecoveryNode(context, state, components, recovery, status) {
+    if (!isObject(recovery) || !cleanText(recovery.text)) return null;
+    const doc = docOfPort();
+    const note = doc.createElement('div');
+    note.className = 'ac-career-ui__stack ac-career-ui__stack--small';
+    note.setAttribute('data-story-recovery', cleanText(recovery.key));
+    note.appendChild(portTextNode(doc, 'ac-career-ui__caption', recovery.text));
+    const actions = {
+      'reload-records': ['重新读取存档', async () => {
+        const result = await context.rereadCareerRecords();
+        if (result?.ok === true) await loadPortData(context, state);
+        else setPortStatus(status, '工作记录暂时读不到，请再试一次。');
+        return result;
+      }],
+      'view-invitation': ['查看邀请', () => context.openMailbox({ clueId: recovery.clueId })],
+      'view-work': ['查看搁置的工作', () => {
+        state.tab = 'work';
+        renderPortSurface(context, state);
+        return { ok: true };
+      }],
+      'view-chapters': ['查看当前交接', () => context.openCampaign()],
+    };
+    const action = actions[recovery.action];
+    if (action) note.appendChild(components.SecondaryAction({ label: action[0], onClick: action[1] }));
+    return note;
+  }
+
   function portContentNode(context, state, view, components) {
     const phase = state.phase;
     const stack = docOfPort();
@@ -1628,7 +1721,16 @@
           id: 'port-retry',
           label: PORT_RETRY_LABEL,
           kind: 'primary',
-          onClick: () => { loadPortData(state.context, state); return { ok: true }; },
+          onClick: async () => {
+            if (state.phase === 'loading') return { ok: false };
+            const retry = portOpenMethod(state.context, 'retryCareerCatalog');
+            if (retry) {
+              state.phase = 'loading';
+              renderPortSurface(state.context, state);
+              await retry();
+            }
+            return { ok: await loadPortData(state.context, state) };
+          },
         },
       }));
       return content;
@@ -1636,6 +1738,8 @@
 
     if (state.tab === 'work') {
       portWorkCards(context, view, state, components).forEach((card) => content.appendChild(card));
+      const note = portRecoveryNode(context, state, components, view?.story?.recovery);
+      if (note) content.appendChild(note);
       return content;
     }
     if (state.tab === 'journal') {
@@ -1643,6 +1747,23 @@
       const chapterGuide = portChapterGuideNode(context);
       if (chapterGuide) content.appendChild(chapterGuide);
       content.appendChild(portJournalNode(context, view, state, components));
+      const note = portRecoveryNode(context, state, components, view?.story?.recovery);
+      if (note) content.appendChild(note);
+      const history = view?.story?.continuityHistory;
+      if (Array.isArray(history) && history.length && typeof components.ContinuityNote === 'function') {
+        const echoes = docOfPort().createElement('section');
+        echoes.className = 'ac-career-ui__stack ac-career-ui__stack--small';
+        const title = docOfPort().createElement('h3');
+        title.textContent = '回响';
+        echoes.appendChild(title);
+        history.forEach((entry) => {
+          const note = components.ContinuityNote(entry);
+          if (!note) return;
+          if (!entry.at) note.prepend(portTextNode(docOfPort(), 'ac-career-ui__caption', '此前'));
+          echoes.appendChild(note);
+        });
+        content.appendChild(echoes);
+      }
       return content;
     }
 
@@ -1664,35 +1785,14 @@
     const sceneNode = portStorySceneNode(story.scene, context);
     if (sceneNode) content.appendChild(sceneNode);
     const needsSceneActions = isObject(story.scene) && (
-      (Array.isArray(story.scene.choices) && story.scene.choices.length > 0)
-      || (!isObject(story.nextAction) && !isObject(story.nextActionV2))
+      portEndingScene(story.scene) || (!isObject(story.nextAction) && !isObject(story.nextActionV2))
     );
-    const sceneActions = needsSceneActions ? portStorySceneActions(story.scene, context, story, status) : null;
+    const sceneActions = needsSceneActions ? portStorySceneActions(story.scene, context, story, status, state) : null;
     if (sceneActions) content.appendChild(sceneActions);
-    if (Array.isArray(story.continuity) && story.continuity.length) {
-      const echoWrap = docOfPort().createElement('div');
-      echoWrap.className = 'ac-career-ui__stack ac-career-ui__stack--small';
-      const echo = docOfPort().createElement('p');
-      echo.className = 'ac-career-ui__chapter-paragraphs';
-      echo.setAttribute('data-continuity-id', cleanText(story.continuity[0].id));
-      echo.textContent = cleanText(story.continuity[0].text);
-      echoWrap.appendChild(echo);
-      const readEcho = docOfPort().createElement('button');
-      readEcho.type = 'button';
-      readEcho.className = 'ac-career-ui__action ac-career-ui__action--secondary';
-      readEcho.textContent = '收下这句话';
-      readEcho.addEventListener('click', () => Promise.resolve(context.markStoryRead && context.markStoryRead(null, story.continuity[0].id))
-        .catch(() => null).then(() => echoWrap.remove()));
-      echoWrap.appendChild(readEcho);
-      content.appendChild(echoWrap);
-    }
-    if (story.recovery && !story.nextAction) {
-      const recovery = docOfPort().createElement('p');
-      recovery.className = 'ac-career-ui__caption';
-      recovery.setAttribute('data-story-recovery', cleanText(story.recovery.key));
-      recovery.textContent = cleanText(story.recovery.text);
-      content.appendChild(recovery);
-    }
+    if (Array.isArray(story.recoveryStates)) story.recoveryStates.forEach((entry) => {
+      const recovery = portRecoveryNode(context, state, components, entry, status);
+      if (recovery) content.appendChild(recovery);
+    });
     const storyCard = components.StoryCard(portStoryProps(context, view, continuations, status));
     if (isObject(story.actionIntent) && typeof storyCard.setAttribute === 'function') {
       storyCard.setAttribute('data-action-intent', cleanText(story.actionIntent.kind));
@@ -1901,15 +2001,15 @@
     renderPortSurface(state.context, state);
     if (state.phase === 'error') return Promise.resolve(false);
     return Promise.all([
-      Promise.all(PORT_SURFACES.map((surface) => requestPortCareerView(state.context, surface))),
+      Promise.all(PORT_SURFACES.map((surface) => requestPortCareerView(state.context, surface, state.endingPreview))),
       requestPortContinuations(state.context),
     ]).then(([views, continuations]) => {
       if (!state.alive || seq !== state.seq) return false;
       PORT_SURFACES.forEach((surface, index) => { state.views[surface] = views[index]; });
       state.continuations = continuations;
-      state.phase = 'normal';
+      state.phase = state.views.port?.catalogUnavailable === true ? 'error' : 'normal';
       renderPortSurface(state.context, state);
-      return true;
+      return state.phase === 'normal';
     }, () => {
       if (!state.alive || seq !== state.seq) return false;
       state.phase = 'error';

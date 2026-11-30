@@ -87,6 +87,8 @@ function createFakeIndexedDB() {
     const upgradeTx = { objectStore: (n) => ({ indexNames: { contains: () => true }, createIndex() {} }) };
     db.createObjectStore = (n, opts) => {
       const store = { keyPath: opts.keyPath, rows: new Map(), indexes: [], failPutKey: null };
+      store.failNextPut = false;
+      store.putCount = 0;
       db.stores.set(n, store);
       return upgradeTx.objectStore(n);
     };
@@ -196,6 +198,11 @@ function createFakeIndexedDB() {
         put: (row) => track(() => {
           const key = keyId(keyOf(def.keyPath, row));
           if (def.failPutKey === String(key)) throw Object.assign(new Error('injected-put-failure'), { name: 'ConstraintError' });
+          if (def.failNextPut) {
+            def.failNextPut = false;
+            throw Object.assign(new Error('injected-next-put-failure'), { name: 'ConstraintError' });
+          }
+          def.putCount += 1;
           const ov = overlayFor(name);
           ov.rows.set(key, clone(row));
           return keyOf(def.keyPath, row);
@@ -350,6 +357,7 @@ await check('T03-01 DB 常量 / 11 stores / contentVersion / API 冻结', async 
   eq(db.SCHEMA_VERSION, 1);
   eq(db.STORES.length, 11);
   assert(typeof db.applyProfessionEvent === 'function');
+  assert(typeof db.updateStoryRead === 'function');
   const contentVersions = ['registry.json', 'commissions.json', 'clues.json'].map((name) => JSON.parse(fs.readFileSync(path.join(CAREER, 'content', name), 'utf8')).contentVersion);
   eq(contentVersions, ['0.18.0', '0.18.0', '0.18.0']);
   return 'IDB v1 / 11 stores / contentVersion 0.18.0';
@@ -607,7 +615,139 @@ await check('T03-14 future professionVersion 读取/普通发现原样保留，�
   eq((await readStateRow(ctx.db)).updatedAt, FUTURE_AT);
   const rejected = await ctx.db.applyProfessionEvent({ action: 'SET_ACTIVE', input: { professionId: P, catalog }, generation: 0, now: LATER });
   assert(!rejected.ok && rejected.reason === 'future-profession-version', JSON.stringify(rejected));
+  const beforeRead = await readStateRow(ctx.db);
+  const blockedRead = await ctx.db.updateStoryRead({ sceneId: 'future-new-scene', generation: 0 });
+  assert(!blockedRead.ok && blockedRead.reason === 'future-profession-version', JSON.stringify(blockedRead));
+  eq(await readStateRow(ctx.db), beforeRead);
   return 'future fields + ISO updatedAt monotonic / legacy clues evolve / write rejected';
+});
+
+await check('T03-14b updateStoryRead 同事务追加/去重/64 上限/失败回滚', async () => {
+  const ctx = await freshDb();
+  const legacy = {
+    stage: 'GLIMPSED', clues: {}, runs: {}, legacyField: { keep: true },
+    firstSourceGame: null, firstClueId: null, hintsEnabled: true,
+    portSeenAt: NOW, careerSignedAt: NOW, explorerAt: NOW,
+    narrativeCursor: {
+      chapterId: 'C1', nodeId: 'chapter:C1', legacyCursor: 'keep',
+      storySceneId: 'legacy-scene', storyReadSceneIds: ['legacy-scene', 'legacy-scene', 'bad id'],
+      storyContinuityReadIds: ['legacy-cont', 'legacy-cont', 42],
+    },
+    storyEvents: { 'story:kept': { at: NOW, source: 'test' } },
+    updatedAt: NOW,
+  };
+  seedRow(ctx.fakeIdb, ctx.db, 'state', discoveryRow(legacy));
+  const first = await ctx.db.updateStoryRead({ sceneId: 'c1.port', continuityId: 'CONT-01', generation: 0 });
+  assert(first.ok && first.generation === 0, JSON.stringify(first));
+  eq(first.state.narrativeCursor.storySceneId, 'c1.port');
+  eq(first.state.narrativeCursor.storyReadSceneIds, ['legacy-scene', 'c1.port']);
+  eq(first.state.narrativeCursor.storyContinuityReadIds, ['legacy-cont', 'CONT-01']);
+  eq(first.state.narrativeCursor.chapterId, 'C1');
+  eq(first.state.narrativeCursor.legacyCursor, 'keep');
+  eq(first.state.legacyField, legacy.legacyField);
+  const persisted = await readStateRow(ctx.db);
+  eq(persisted.value.updatedAt, first.state.updatedAt);
+  eq(persisted.updatedAt, first.state.updatedAt);
+  const withoutNarrativeCursor = (state) => {
+    const copy = clone(state);
+    delete copy.narrativeCursor;
+    delete copy.updatedAt;
+    return copy;
+  };
+  eq(withoutNarrativeCursor(persisted.value), withoutNarrativeCursor(legacy));
+  eq(persisted.value.narrativeCursor.legacyCursor, 'keep');
+  eq(persisted.value.narrativeCursor.storyReadSceneIds, ['legacy-scene', 'c1.port']);
+  const duplicate = await ctx.db.updateStoryRead({ sceneId: 'c1.port', continuityId: 'CONT-01', generation: 0 });
+  assert(duplicate.ok, JSON.stringify(duplicate));
+  const withoutUpdatedAt = (state) => {
+    const copy = clone(state);
+    delete copy.updatedAt;
+    return copy;
+  };
+  eq(withoutUpdatedAt(duplicate.state), withoutUpdatedAt(first.state));
+  eq(duplicate.state.narrativeCursor, first.state.narrativeCursor);
+  eq(withoutUpdatedAt((await readStateRow(ctx.db)).value), withoutUpdatedAt(first.state));
+  eq((await readStateRow(ctx.db)).updatedAt, first.state.updatedAt, 'duplicate must not bump row timestamp');
+  eq(storeDef(ctx.fakeIdb, ctx.db, 'state').putCount, 1, 'duplicate must not write');
+  const continuityOnly = await ctx.db.updateStoryRead({ continuityId: 'CONT-02', generation: 0 });
+  assert(continuityOnly.ok, JSON.stringify(continuityOnly));
+  eq(continuityOnly.state.narrativeCursor.storySceneId, 'c1.port');
+  eq(continuityOnly.state.narrativeCursor.storyReadSceneIds, ['legacy-scene', 'c1.port']);
+  eq(continuityOnly.state.narrativeCursor.storyContinuityReadIds, ['legacy-cont', 'CONT-01', 'CONT-02']);
+  const invalid = [null, {}, { sceneId: '' }, { sceneId: 'bad id' }, { continuityId: 'bad/id' }, { sceneId: 'x'.repeat(65) }];
+  for (const input of invalid) {
+    const rejected = await ctx.db.updateStoryRead(input);
+    assert(!rejected.ok && rejected.reason === 'bad-story-read', JSON.stringify(rejected));
+  }
+  eq((await readStateRow(ctx.db)).value, continuityOnly.state);
+  eq(storeDef(ctx.fakeIdb, ctx.db, 'state').putCount, 2, 'invalid inputs must not write');
+  const badButContinuity = await ctx.db.updateStoryRead({ sceneId: 'bad id', continuityId: 'CONT-03', generation: 0 });
+  assert(badButContinuity.ok, JSON.stringify(badButContinuity));
+  eq(badButContinuity.state.narrativeCursor.storySceneId, 'c1.port');
+  eq(badButContinuity.state.narrativeCursor.storyContinuityReadIds, ['legacy-cont', 'CONT-01', 'CONT-02', 'CONT-03']);
+  eq(storeDef(ctx.fakeIdb, ctx.db, 'state').putCount, 3, 'valid alternate ID must write once');
+  const beforeFailure = await readStateRow(ctx.db);
+  storeDef(ctx.fakeIdb, ctx.db, 'state').failNextPut = true;
+  const failed = await ctx.db.updateStoryRead({ sceneId: 'failed-scene', continuityId: 'failed-cont', generation: 0 });
+  assert(!failed.ok && failed.reason === 'request-failed', JSON.stringify(failed));
+  eq(await readStateRow(ctx.db), beforeFailure);
+  const retried = await ctx.db.updateStoryRead({ sceneId: 'retry-scene', continuityId: 'retry-cont', generation: 0 });
+  assert(retried.ok, JSON.stringify(retried));
+  eq(retried.state.narrativeCursor.storyReadSceneIds, ['legacy-scene', 'c1.port', 'retry-scene']);
+  eq(retried.state.narrativeCursor.storyContinuityReadIds, ['legacy-cont', 'CONT-01', 'CONT-02', 'CONT-03', 'retry-cont']);
+  const sequentialInputs = Array.from({ length: 70 }, (_, index) => ({ sceneId: 'scene-' + index, continuityId: 'CONT-' + index }));
+  for (const input of sequentialInputs) {
+    const result = await ctx.db.updateStoryRead(Object.assign({ generation: 0 }, input));
+    assert(result.ok, JSON.stringify(result));
+  }
+  const state = (await readStateRow(ctx.db)).value;
+  eq(state.narrativeCursor.storyReadSceneIds.length, 64, 'scene cap');
+  eq(state.narrativeCursor.storyContinuityReadIds.length, 64, 'continuity cap');
+  eq(state.narrativeCursor.storyReadSceneIds.slice(-7), sequentialInputs.slice(-7).map((input) => input.sceneId));
+  eq(state.narrativeCursor.storyContinuityReadIds.slice(-7), sequentialInputs.slice(-7).map((input) => input.continuityId));
+  eq(state.legacyField, legacy.legacyField);
+  const noOpCount = storeDef(ctx.fakeIdb, ctx.db, 'state').putCount;
+  const noOp = await ctx.db.updateStoryRead({ sceneId: 'scene-69', continuityId: 'CONT-69', generation: 0 });
+  assert(noOp.ok, JSON.stringify(noOp));
+  eq(noOp.state, state);
+  eq(storeDef(ctx.fakeIdb, ctx.db, 'state').putCount, noOpCount, 'evicted duplicate must not append or write');
+  return 'merge / dedupe / legacy / rollback / cap64';
+});
+
+await check('T03-14c updateStoryRead 两个独立连接不覆盖职业 discovery', async () => {
+  const fakeIdb = createFakeIndexedDB();
+  const firstDb = loadDb(fakeIdb);
+  const secondDb = loadDb(fakeIdb);
+  const firstOpen = await firstDb.open();
+  const secondOpen = await secondDb.open();
+  assert(firstOpen.ok && secondOpen.ok, JSON.stringify({ firstOpen, secondOpen }));
+  await makeReadable({ db: firstDb }, P, G, 'CL-' + G);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const first = await firstDb.updateStoryRead({ sceneId: 'tab-a-scene', continuityId: 'tab-a-cont', generation: 0 });
+  const second = await secondDb.updateStoryRead({ sceneId: 'tab-b-scene', continuityId: 'tab-b-cont', generation: 0 });
+  assert(first.ok && second.ok, JSON.stringify({ first, second }));
+  eq(first.state.narrativeCursor.storyReadSceneIds.slice(-1), ['tab-a-scene']);
+  eq(first.state.narrativeCursor.storyContinuityReadIds.slice(-1), ['tab-a-cont']);
+  eq(second.state.narrativeCursor.storyReadSceneIds.slice(-2), ['tab-a-scene', 'tab-b-scene']);
+  eq(second.state.narrativeCursor.storyContinuityReadIds.slice(-2), ['tab-a-cont', 'tab-b-cont']);
+  const state = (await readStateRow(firstDb)).value;
+  eq(state.professionProgress[P].state, 'read');
+  eq(state.narrativeCursor.storyReadSceneIds.slice(-2), ['tab-a-scene', 'tab-b-scene']);
+  eq(state.narrativeCursor.storyContinuityReadIds.slice(-2), ['tab-a-cont', 'tab-b-cont']);
+  return 'two connections / no lost reads / profession preserved';
+});
+
+await check('T03-14d updateStoryRead 缺少 profession-state 时 fail closed', async () => {
+  const fakeIdb = createFakeIndexedDB();
+  const db = loadDb(fakeIdb, null, false);
+  const opened = await db.open();
+  assert(opened.ok, JSON.stringify(opened));
+  seedRow(fakeIdb, db, 'state', discoveryRow({ stage: 'GLIMPSED', clues: {}, runs: {}, narrativeCursor: { storyReadSceneIds: ['kept'] } }));
+  const before = await readStateRow(db);
+  const result = await db.updateStoryRead({ sceneId: 'new-scene', generation: 0 });
+  assert(!result.ok && result.reason === 'profession-state-unavailable', JSON.stringify(result));
+  eq(await readStateRow(db), before);
+  return 'profession-state-unavailable / zero write';
 });
 
 await check('T03-15 backup 当前 professionVersion 扩展往返且无新增顶层字段', async () => {

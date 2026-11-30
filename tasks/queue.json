@@ -6,7 +6,7 @@
       "id": "T163",
       "title": "Arcade 0.25.0 正式叙事与美术运行时接入",
       "kind": "agent",
-      "status": "GATE_PASSED",
+      "status": "REVIEW_FIXES",
       "dependsOn": ["T162"],
       "ownerAuthorizationRequired": false,
       "acceptance": [
@@ -15,7 +15,7 @@
         "UI/资产 scoped、移动端可展开、离线一致，无未接受职业泄漏",
         "独立 Reviewer APPROVE，未 push/发布"
       ],
-      "evidence": "候选 1415a56；validate_site PASS、scenes 30/30、continuity 8/8、copy 288+193、style 15/15、profession-state 439/439、PWA 18/18、full flow 660/660、crossover 240/240、cross-profession arrival 10/10。Reviewer 四轮后 APPROVE。release/full profile/真机 NOT_RUN。见 docs/arcade-life/INTEGRATION-0.25.0.md。"
+      "evidence": "发版前复查修复中；aggregate static PASS、story runtime 8/8、DB 45/45、profession DB 37/37、continuity 9/9、scenes 30/30、components 282/282。旧候选 1415a56 的 full/crossover/PWA 与 APPROVE 不适用于当前修复；L3 release 与独立复审进行中。见 docs/arcade-life/INTEGRATION-0.25.0.md。"
     },
     {
       "id": "T162",

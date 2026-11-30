@@ -403,7 +403,67 @@
     return '可选';
   }
 
-  function commissionNode(doc, commission, isWorld, onStart) {
+  function ContinuityNote(props) {
+    const input = isObject(props) ? props : {};
+    const id = cleanText(input.id);
+    const text = cleanText(input.text);
+    const doc = documentOf();
+    if (!doc || !id || !text) return null;
+    const note = element(doc, 'div', 'ac-career-ui__stack ac-career-ui__stack--small');
+    const line = element(doc, 'p', 'ac-career-ui__caption', text);
+    line.setAttribute('data-continuity-id', id);
+    note.appendChild(line);
+    if (typeof input.markRead === 'function') {
+      note.appendChild(SecondaryAction({
+        label: '收下这句话',
+        variant: 'text',
+        onClick: async () => {
+          const saved = await input.markRead(null, id);
+          if (saved?.ok === true) note.remove();
+          else if (!note.querySelector('[role="status"]')) {
+            const status = element(doc, 'p', 'ac-career-ui__caption', '这句话暂时没有记下，请再试一次。');
+            status.setAttribute('role', 'status');
+            note.appendChild(status);
+          }
+          return saved;
+        },
+      }));
+    }
+    return note;
+  }
+
+  function workOfferControls(node, entry, options) {
+    const recovery = isObject(entry.storyRecovery) ? entry.storyRecovery : {};
+    const text = cleanText(recovery.text);
+    if (text) {
+      const note = element(node.ownerDocument, 'p', 'ac-career-ui__caption', text);
+      note.setAttribute('data-story-recovery', cleanText(recovery.key));
+      node.appendChild(note);
+    }
+    if (entry.storyEcho) {
+      const echo = ContinuityNote({ ...entry.storyEcho, markRead: options.markRead });
+      if (echo) node.appendChild(echo);
+    }
+    if (entry.storyRepeat && (entry.cleared === true || recovery.action === 'view-receipt')) {
+      node.appendChild(element(doc, 'p', 'ac-career-ui__caption', cleanText(entry.storyRepeat)));
+    }
+    if (recovery.action === 'view-receipt' && typeof options.openReceipt === 'function') {
+      node.appendChild(SecondaryAction({
+        label: '查看原回执', variant: 'text', onClick: () => options.openReceipt(recovery.runId),
+      }));
+    }
+    if (typeof options.onStart !== 'function') return;
+    const labels = {
+      resume: '继续工作', submit: '提交工单', 'view-chapters': '查看前一段交接', 'view-receipt': '复做这份工作',
+    };
+    node.appendChild(SecondaryAction({
+      label: labels[recovery.action] || (entry.cleared === true ? '复做这份工作' : '接下这单'),
+      variant: 'border',
+      onClick: () => options.onStart(cleanText(entry.commissionId), recovery.action),
+    }));
+  }
+
+  function commissionNode(doc, commission, isWorld, options) {
     const entry = isObject(commission) ? commission : {};
     const node = element(doc, 'article', 'ac-career-ui__commission');
     node.appendChild(element(doc, 'h3', 'ac-career-ui__commission-title', cleanText(entry.title)));
@@ -417,13 +477,7 @@
       const reward = cleanText(entry.rewardText);
       if (reward) node.appendChild(element(doc, 'p', 'ac-career-ui__commission-reward', reward));
     }
-    if (typeof onStart === 'function') {
-      node.appendChild(SecondaryAction({
-        label: '接下这单',
-        variant: 'border',
-        onClick: () => onStart(cleanText(entry.commissionId)),
-      }));
-    }
+    workOfferControls(node, entry, options);
     return node;
   }
 
@@ -440,7 +494,16 @@
     card.setAttribute('data-expanded', String(!!input.expanded));
 
     const header = element(doc, 'div', 'ac-career-ui__row ac-career-ui__work-header');
-    header.appendChild(icon(input.icon));
+    const iconSrc = cleanText(input.iconSrc);
+    if (iconSrc) {
+      const image = element(doc, 'img', 'ac-career-ui__icon');
+      image.src = iconSrc;
+      image.alt = '';
+      image.setAttribute('aria-hidden', 'true');
+      header.appendChild(image);
+    } else {
+      header.appendChild(icon(input.icon));
+    }
     const displayName = cleanText(input.title) || cleanText(input.displayName);
     header.appendChild(element(doc, 'strong', 'ac-career-ui__grow ac-career-ui__work-name', displayName));
     header.appendChild(element(doc, 'p', 'ac-career-ui__caption ac-career-ui__work-status', cleanText(input.statusLabel) || workStatusText(state)));
@@ -451,6 +514,7 @@
       return card;
     }
     if (state === 'paused') {
+      if (cleanText(input.recoveryText)) card.appendChild(element(doc, 'p', 'ac-career-ui__caption', cleanText(input.recoveryText)));
       if (!isWorld && typeof input.onPause === 'function') {
         card.appendChild(SecondaryAction({
           label: '恢复这段经历',
@@ -470,15 +534,9 @@
         if (summary) list.appendChild(element(doc, 'p', 'ac-career-ui__commission-summary ac-career-ui__caption', summary));
         const objective = cleanText(first.objectiveText);
         if (objective) list.appendChild(element(doc, 'p', 'ac-career-ui__caption ac-career-ui__commission-objective', objective));
-        if (typeof input.onStart === 'function') {
-          list.appendChild(SecondaryAction({
-            label: '接下这单',
-            variant: 'border',
-            onClick: () => input.onStart(cleanText(first.commissionId)),
-          }));
-        }
+        workOfferControls(list, first, input);
       } else {
-        list.appendChild(commissionNode(doc, first, false, input.onStart));
+        list.appendChild(commissionNode(doc, first, false, input));
       }
     }
     if (commissions.length > 1) {
@@ -486,7 +544,7 @@
       details.open = !!input.expanded;
       details.addEventListener('toggle', () => card.setAttribute('data-expanded', String(details.open)));
       details.appendChild(element(doc, 'summary', 'ac-career-ui__work-more', '查看其余工作'));
-      commissions.slice(1).forEach((commission) => details.appendChild(commissionNode(doc, commission, isWorld, input.onStart)));
+      commissions.slice(1).forEach((commission) => details.appendChild(commissionNode(doc, commission, isWorld, input)));
       list.appendChild(details);
     }
     card.appendChild(list);
@@ -1085,6 +1143,7 @@
     ReceiptCard,
     JournalTimeline,
     ToolGrid,
+    ContinuityNote,
     ensureStyles,
     icon,
     formatIsoDate: validIsoDate,

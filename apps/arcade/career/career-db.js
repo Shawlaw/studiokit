@@ -151,6 +151,26 @@
     return Number.isFinite(Date.parse(value));
   }
 
+  function validStoryReadId(value) {
+    return typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/.test(value);
+  }
+
+  function mergeStoryReadIds(rawIds, readId) {
+    const unique = new Set();
+    (Array.isArray(rawIds) ? rawIds : []).forEach((id) => {
+      if (validStoryReadId(id)) unique.add(id);
+    });
+    if (readId) unique.add(readId);
+    return Array.from(unique).slice(-64);
+  }
+
+  function sameStoryCursorField(current, next) {
+    if (Array.isArray(current) && Array.isArray(next)) {
+      return current.length === next.length && current.every((id, index) => id === next[index]);
+    }
+    return current === next;
+  }
+
   /** 合法 ISO 单调合并；任一非法时保留可用的合法值。 */
   function laterIso(current, candidate) {
     if (!validIso(current)) return validIso(candidate) ? candidate : current || null;
@@ -776,6 +796,55 @@
           if (isObject(merged)) merged.updatedAt = rowUpdatedAt;
           const row = { key: STATE_KEY_DISCOVERY, schemaVersion: SCHEMA_VERSION, updatedAt: rowUpdatedAt, value: merged };
           ctx.bind(ctx.store('state').put(row), () => ctx.done({ ok: true }));
+        });
+      });
+    }).then((res) => (res.ok ? res.result : failure(res.reason, res.error)));
+  }
+
+  function updateStoryRead(request) {
+    if (!isObject(request)) return Promise.resolve(failure('bad-story-read'));
+    const sceneId = validStoryReadId(request.sceneId) ? request.sceneId : null;
+    const continuityId = validStoryReadId(request.continuityId) ? request.continuityId : null;
+    if (!sceneId && !continuityId) return Promise.resolve(failure('bad-story-read'));
+    if (!professionStateApi()) return Promise.resolve(failure('profession-state-unavailable'));
+    const at = nowIso();
+    return txRun(['state'], 'readwrite', (ctx) => {
+      assertCareerWritable(ctx, 'update-story-read');
+      requireDiscoveryGeneration(ctx, request, 'update-story-read', (generation) => {
+        const stateStore = ctx.store('state');
+        ctx.bind(stateStore.get(STATE_KEY_DISCOVERY), (stateRow) => {
+          const existing = stateRow && isObject(stateRow.value) ? stateRow.value : null;
+          if (futureProfessionState(existing)) {
+            ctx.done({ ok: false, reason: 'future-profession-version', generation });
+            return;
+          }
+          const merged = isObject(existing) ? jsonClone(existing) : {};
+          const currentCursor = isObject(merged.narrativeCursor) ? merged.narrativeCursor : {};
+          const hasStoryCursor = Object.prototype.hasOwnProperty.call(currentCursor, 'storySceneId')
+            || Object.prototype.hasOwnProperty.call(currentCursor, 'storyReadSceneIds')
+            || Object.prototype.hasOwnProperty.call(currentCursor, 'storyContinuityReadIds');
+          const nextStorySceneId = sceneId || currentCursor.storySceneId || null;
+          const nextStoryReadSceneIds = mergeStoryReadIds(currentCursor.storyReadSceneIds, sceneId);
+          const nextStoryContinuityReadIds = mergeStoryReadIds(currentCursor.storyContinuityReadIds, continuityId);
+          if (sameStoryCursorField(currentCursor.storySceneId, nextStorySceneId)
+            && sameStoryCursorField(currentCursor.storyReadSceneIds, nextStoryReadSceneIds)
+            && sameStoryCursorField(currentCursor.storyContinuityReadIds, nextStoryContinuityReadIds)
+            && hasStoryCursor) {
+            ctx.done({ ok: true, state: merged, generation });
+            return;
+          }
+          merged.narrativeCursor = Object.assign({}, currentCursor, {
+            storySceneId: nextStorySceneId,
+            storyReadSceneIds: nextStoryReadSceneIds,
+            storyContinuityReadIds: nextStoryContinuityReadIds,
+          });
+          merged.updatedAt = laterIso(merged.updatedAt, at);
+          ctx.bind(stateStore.put({
+            key: STATE_KEY_DISCOVERY,
+            schemaVersion: SCHEMA_VERSION,
+            updatedAt: laterIso(stateRow && stateRow.updatedAt, merged.updatedAt),
+            value: merged,
+          }), () => ctx.done({ ok: true, state: merged, generation }));
         });
       });
     }).then((res) => (res.ok ? res.result : failure(res.reason, res.error)));
@@ -1693,7 +1762,8 @@
     if (!isObject(run) || !core.isValidRunId(run.runId)) return Promise.resolve(failure('bad-run'));
     const at = nowIso();
     const record = sanitizeRun(run, at);
-    return txRun(['state', 'runs'], 'readwrite', (ctx) => {
+    const ending = record.mode === COMMISSION_MODE && ENDING_APPROACHES.some((approach) => endingMarkerNode(approach) === record.commissionId);
+    return txRun(ending ? ['state', 'quests', 'runs'] : ['state', 'runs'], 'readwrite', (ctx) => {
       assertCareerWritable(ctx, 'create-run');
       assertCareerActive(ctx, record.careerId, 'create-run');
       const store = ctx.store('runs');
@@ -1713,16 +1783,31 @@
           ctx.bindConstraint(store.add(record), 'write-failed', () => ctx.done({ ok: true, duplicate: false, run: record }));
           return;
         }
-        ctx.bind(store.getAll(), (rows) => {
-          const live = (Array.isArray(rows) ? rows : []).find((row) =>
-            isObject(row) && row.careerId === record.careerId && row.commissionId === record.commissionId &&
-            row.mode === record.mode && RUN_LIVE_STATUS.indexOf(row.status) >= 0
+        const findOrCreate = () => ctx.bind(store.getAll(), (rows) => {
+          const live = (Array.isArray(rows) ? rows : []).filter((row) =>
+            isObject(row) && row.careerId === record.careerId && row.mode === record.mode &&
+            (RUN_LIVE_STATUS.includes(row.status) || (ending && row.status === 'ready-to-submit'))
           );
-          if (live) {
-            ctx.done({ ok: true, duplicate: true, reused: true, run: live });
+          const same = live.find((row) => row.commissionId === record.commissionId);
+          if (same) {
+            ctx.done({ ok: true, duplicate: true, reused: true, run: same });
+            return;
+          }
+          const otherEnding = ending && live.find((row) => ENDING_APPROACHES.some((approach) => endingMarkerNode(approach) === row.commissionId));
+          if (otherEnding) {
+            ctx.done({ ok: false, reason: 'occupied', activeApproach: otherEnding.commissionId.slice('ending.'.length) });
             return;
           }
           ctx.bindConstraint(store.add(record), 'write-failed', () => ctx.done({ ok: true, duplicate: false, run: record }));
+        });
+        if (!ending) {
+          findOrCreate();
+          return;
+        }
+        readEndingRows(ctx, record.careerId, (endingRows) => {
+          const resolved = resolvedEndingFromRows(endingRows);
+          if (resolved) ctx.done({ ok: false, reason: 'already-resolved', resolvedApproach: resolved.approach });
+          else findOrCreate();
         });
       });
     }).then((res) => (res.ok ? res.result : failure(res.reason, res.error)));
@@ -3589,6 +3674,7 @@
     getDiscoveryState,
     saveDiscoveryState,
     mergeDiscoveryState,
+    updateStoryRead,
     getDiscoveryGeneration,
     bumpDiscoveryGeneration,
     getDiscoverySnapshot,

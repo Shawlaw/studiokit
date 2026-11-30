@@ -297,7 +297,7 @@
     var endingRoute = isObject(input) ? input.endingRoute : null;
     if (!selected && isObject(endingRoute) && validApproach(endingRoute.approach)) {
       var routeState = typeof endingRoute.state === 'string' ? endingRoute.state : '';
-      if (['', 'available', 'confirmation-required', 'active', 'issued', 'ready-to-submit', 'selected'].indexOf(routeState) >= 0) {
+      if (endingRoute.ok !== false && ['active', 'issued', 'ready-to-submit', 'selected'].indexOf(routeState) >= 0) {
         selected = endingRoute.approach;
       }
     }

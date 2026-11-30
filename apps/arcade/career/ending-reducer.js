@@ -695,6 +695,7 @@
       ticketApproach: Object.create(null),
       lastStart: null,
       lastSettle: null,
+      arcadeBase: typeof opts.arcadeBase === 'string' ? opts.arcadeBase : null,
     };
 
     /* ---------------- 依赖解析 ---------------- */
@@ -737,7 +738,7 @@
      */
     function createInstance() {
       var db = resolveDb();
-      var base = { db: db, storage: injectedStorage, now: injectedNow || undefined };
+      var base = { db: db, storage: injectedStorage, now: injectedNow || undefined, arcadeBase: state.arcadeBase || undefined };
       if (injectedFactory) {
         try {
           var made = injectedFactory(base);
@@ -795,7 +796,9 @@
           /* 忽略 */
         }
       }
-      var result = instance.configure(clone(state.rows));
+      var result = instance.configure(state.arcadeBase
+        ? { content: clone(state.rows), arcadeBase: state.arcadeBase }
+        : clone(state.rows));
       if (!result || result.ok !== true) return null;
       var normalized = isFunction(instance.getCommissions) ? instance.getCommissions() : [];
       if (!isArray(normalized) || normalized.length !== state.rows.length) return null;
@@ -826,6 +829,7 @@
         if (hasOwn(source, 'commissionFactory') && isFunction(source.commissionFactory)) injectedFactory = source.commissionFactory;
         if (hasOwn(source, 'storage')) injectedStorage = source.storage;
         if (hasOwn(source, 'now') && isFunction(source.now)) injectedNow = source.now;
+        if (hasOwn(source, 'arcadeBase') && typeof source.arcadeBase === 'string') state.arcadeBase = source.arcadeBase;
 
         var campaignView = normalizeCampaign(source.campaign, errors, warnings);
         var collected = collectEndingSources(source.endings);
@@ -920,7 +924,9 @@
             /* 忽略 */
           }
         }
-        var result = instance.configure(state.rows);
+        var result = instance.configure(state.arcadeBase
+          ? { content: state.rows, arcadeBase: state.arcadeBase }
+          : state.rows);
         if (!result || result.ok !== true) {
           var detail = result && isArray(result.errors) && result.errors.length ? result.errors.join(',') : 'unknown';
           errors.push('commission-configure-failed:' + detail);
@@ -1787,6 +1793,9 @@
         if (reason === 'locked') {
           return failure(REASONS.locked, { approach: approach, careerId: careerId, missingFlag: C4_FLAG, detail: reason });
         }
+        if (reason === REASONS.occupied || reason === REASONS.alreadyResolved) {
+          return failure(reason, { approach: approach, careerId: careerId, activeApproach: started.activeApproach || null, resolvedApproach: started.resolvedApproach || null });
+        }
         if (reason === 'db-unavailable') return failure(REASONS.dbUnavailable, { approach: approach, careerId: careerId, detail: reason });
         if (reason === 'content-unavailable' || reason === 'unsupported-content' || reason === 'missing-commission') {
           return failure(REASONS.contentInvalid, { approach: approach, careerId: careerId, detail: reason });
@@ -1806,7 +1815,7 @@
       state.ticketApproach[ticketId] = approach;
       var url = typeof started.url === 'string' && started.url
         ? started.url
-        : '../games/' + viewMeta.gameId + '.html?career=' + encodeURIComponent(ticketId);
+        : (state.arcadeBase || '../') + 'games/' + viewMeta.gameId + '.html?career=' + encodeURIComponent(ticketId);
       var outcome = {
         ok: true,
         approach: approach,

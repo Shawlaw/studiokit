@@ -214,7 +214,7 @@ async function runNodeChecks() {
     const commission = {
       commissionId: 'memory-flip.T1',
       gameId: 'memory-flip',
-      professionId: 'research.archivist',
+      professionId: 'research.lattice',
       objective: { kind: 'pair.match', atLeast: 2, context: { level: 2 } },
       reward: { credits: 70, items: { 'mat.scrap': 2 }, evidence: ['EV-memory-1'], flags: ['FLAG-alpha'] },
       repeatSalaryCredits: 15,
@@ -417,6 +417,15 @@ async function runNodeChecks() {
     const single = await dbModule.putDiscovery({ clueId: 'CL-gomoku', sourceGame: 'gomoku' }, { generation: 0 });
     assert(single.ok === false && single.reason === 'no-indexeddb', 'putDiscovery 单条=' + JSON.stringify(single));
     return 'aliases present';
+  });
+
+  await check('A12 updateStoryRead API 与无 indexedDB 结构化失败', async () => {
+    assert(typeof dbModule.updateStoryRead === 'function', '缺少 updateStoryRead');
+    const bad = await dbModule.updateStoryRead(null);
+    assert(!bad.ok && bad.reason === 'bad-story-read', '非法输入=' + JSON.stringify(bad));
+    const unavailable = await dbModule.updateStoryRead({ sceneId: 'c1.port', generation: 0 });
+    assert(!unavailable.ok && unavailable.reason === 'no-indexeddb', '无 IDB=' + JSON.stringify(unavailable));
+    return 'API present / structured failures';
   });
 }
 
@@ -1232,6 +1241,323 @@ async function runChromeChecks(cdp) {
     assert(result.viaPrimary.clues && result.viaPrimary.clues['CL-gomoku'], 'saveState 写入的线索未进入 state 快照');
     assert(result.missingKey === null, 'getState 未知 key 应为 null：' + JSON.stringify(result.missingKey));
     return 'facade consistent with primary API';
+  });
+
+  await check('B27 updateStoryRead 多次写/幂等/旧档规范化且只改阅读游标', async () => {
+    const setup = await pageEval(
+      cdp,
+      `const reset = await db.resetDiscovery();
+       const generation = reset.generation;
+       await db.applyProfessionEvent({ action: 'GLIMPSED', input: {
+         professionId: 'nature.miner', gameId: 'gold-miner', clueId: 'CL-gold-miner',
+         catalog: { games: [{ gameId: 'gold-miner', professions: ['nature.miner'] }], professions: [{ professionId: 'nature.miner' }], commissions: [], clues: [] }
+       }, generation: generation });
+       await db.putDiscovery({ clueId: 'CL-gold-miner', sourceGame: 'gold-miner', openedAt: '2026-11-22T00:00:00.000Z', dismissed: true, updatedAt: '2026-11-22T00:00:00.000Z' }, { generation: generation });
+       await db.applyProfessionEvent({ action: 'READ', input: { professionId: 'nature.miner', clueId: 'CL-gold-miner', catalog: {
+         games: [{ gameId: 'gold-miner', professions: ['nature.miner'] }], professions: [{ professionId: 'nature.miner' }], commissions: [], clues: [{ clueId: 'CL-gold-miner', professionId: 'nature.miner', gameId: 'gold-miner' }]
+       } }, generation: generation });
+       await db.applyProfessionEvent({ action: 'ACCEPT_INVITATION', input: {
+         professionId: 'nature.miner', gameId: 'gold-miner',
+         catalog: { games: [{ gameId: 'gold-miner', professions: ['nature.miner'] }], professions: [{ professionId: 'nature.miner' }], commissions: [], clues: [] }
+       }, generation: generation });
+       const rawDb = await new Promise((openResolve, openReject) => {
+         const open = indexedDB.open(${JSON.stringify(DB_NAME)}, 1);
+         open.onsuccess = () => openResolve(open.result);
+         open.onerror = () => openReject(open.error);
+       });
+       await new Promise((resolve, reject) => {
+         const tx = rawDb.transaction(['state'], 'readwrite');
+         const store = tx.objectStore('state');
+         const request = store.get('discovery');
+         request.onsuccess = () => {
+           const row = request.result;
+           row.value.narrativeCursor = Object.assign({}, row.value.narrativeCursor, { chapterId: 'C1', nodeId: 'chapter:C1', legacySceneId: 'keep-scene' });
+           store.put(row);
+         };
+         tx.oncomplete = resolve;
+         tx.onerror = () => reject(tx.error);
+         tx.onabort = () => reject(tx.error);
+       });
+       const before = await db.getDiscoveryState();
+       const invalid = [
+         null, {}, { sceneId: '' }, { sceneId: 'bad id' }, { sceneId: 42 },
+         { continuityId: 'bad/id' }, { continuityId: 'x'.repeat(65) },
+         { sceneId: 'x'.repeat(64) + ':' }, { sceneId: 'x'.repeat(65) }
+       ];
+       const rejected = [];
+       const beforeInvalid = await db.getState('discovery');
+       for (const input of invalid) rejected.push(await db.updateStoryRead(input));
+       const afterInvalid = await db.getState('discovery');
+       if (JSON.stringify(beforeInvalid) !== JSON.stringify(afterInvalid)) throw new Error('invalid inputs changed state');
+       return { before, rejected, generation };`,
+    );
+    assert(setup.rejected.every((result) => !result.ok && result.reason === 'bad-story-read'), '非法输入未全部拒绝：' + JSON.stringify(setup.rejected));
+    const written = await pageEval(
+      cdp,
+      `const generation = (await db.getDiscoverySnapshot()).generation;
+       const first = await db.updateStoryRead({ sceneId: 'c1.port', continuityId: 'CONT-01', generation: generation });
+       const continuityOnly = await db.updateStoryRead({ continuityId: 'CONT-02', generation: generation });
+       const duplicate = await db.updateStoryRead({ sceneId: 'c1.port', continuityId: 'CONT-02', generation: generation });
+       const boundaryIds = await db.updateStoryRead({ sceneId: 'x'.repeat(63) + ':', continuityId: 'x'.repeat(63) + ':', generation: generation });
+       const ignoredBadScene = await db.updateStoryRead({ sceneId: 'bad id', continuityId: 'CONT-03', generation: generation });
+       const stale = await db.updateStoryRead({ sceneId: 'c2.port', generation: 0 });
+       const missing = await db.updateStoryRead({ sceneId: 'c2.port' });
+       const readBack = await db.getDiscoveryState();
+       const facade = await db.getState('discovery');
+       const assets = await db.exportAll();
+       const noOp = await db.updateStoryRead({ continuityId: 'CONT-03', generation: generation });
+       const afterNoOp = await db.getDiscoveryState();
+       const persisted = await new Promise((resolve, reject) => {
+         const request = indexedDB.open(${JSON.stringify(DB_NAME)}, 1);
+         request.onsuccess = () => {
+           const rawDb = request.result;
+           const read = rawDb.transaction(['state'], 'readonly').objectStore('state').get('discovery');
+           read.onsuccess = () => { resolve(read.result); rawDb.close(); };
+           read.onerror = () => { reject(read.error); rawDb.close(); };
+         };
+         request.onerror = () => reject(request.error);
+       });
+       return { first, continuityOnly, duplicate, boundaryIds, ignoredBadScene, noOp, afterNoOp, persisted, stale, missing, readBack, facade, assets: assets.ok ? assets.payload : null };`,
+    );
+    ['first', 'continuityOnly', 'duplicate', 'boundaryIds', 'ignoredBadScene', 'noOp'].forEach((key) => {
+      assert(written[key].ok && written[key].generation === setup.generation && written[key].state, key + '=' + JSON.stringify(written[key]));
+    });
+    assert(!written.stale.ok && written.stale.reason === 'stale-generation', 'stale=' + JSON.stringify(written.stale));
+    assert(!written.missing.ok && written.missing.reason === 'missing-generation', 'missing=' + JSON.stringify(written.missing));
+    const boundaryId = 'x'.repeat(63) + ':';
+    const expectedCursor = {
+      chapterId: 'C1', nodeId: 'chapter:C1', storySceneId: boundaryId,
+      storyReadSceneIds: ['c1.port', boundaryId],
+      storyContinuityReadIds: ['CONT-01', 'CONT-02', boundaryId, 'CONT-03'],
+    };
+    assert(sameJson(written.readBack.narrativeCursor, expectedCursor), '读回游标=' + JSON.stringify(written.readBack.narrativeCursor));
+    const withoutCursor = (state) => {
+      const copy = Object.assign({}, state);
+      delete copy.narrativeCursor;
+      delete copy.updatedAt;
+      return copy;
+    };
+    assert(sameJson(withoutCursor(written.readBack), withoutCursor(setup.before)), '阅读写入改写了游标外字段');
+    const facadeState = Object.assign({}, written.facade);
+    delete facadeState.key;
+    assert(sameJson(facadeState, written.readBack), 'getState 与 getDiscoveryState 不一致');
+    assert(sameJson(written.continuityOnly.state, written.duplicate.state), '同 ID 重复写改变了返回 state');
+    assert(sameJson(written.persisted.value, written.noOp.state), 'no-op 返回 state 与持久行不一致');
+    const persistedCursor = written.persisted.value.narrativeCursor;
+    assert(persistedCursor.storySceneId === written.afterNoOp.narrativeCursor.storySceneId, 'no-op 后 storySceneId 不一致');
+    assert(sameJson(persistedCursor.storyReadSceneIds, written.afterNoOp.narrativeCursor.storyReadSceneIds), 'no-op 后 scenes 不一致');
+    assert(sameJson(persistedCursor.storyContinuityReadIds, written.afterNoOp.narrativeCursor.storyContinuityReadIds), 'no-op 后 continuity 不一致');
+    const comparableNoOpState = (state) => {
+      const copy = Object.assign({}, state);
+      delete copy.narrativeCursor.legacySceneId;
+      return copy;
+    };
+    assert(sameJson(comparableNoOpState(written.noOp.state), written.afterNoOp), 'no-op 返回 state 与读回不一致：' + JSON.stringify({ returned: written.noOp.state, readBack: written.afterNoOp }));
+    assert(written.assets.discovery.length === 1 && written.assets.profiles.length === 1 && written.assets.runs.length === 0, '阅读写入改写了业务资产');
+    assert(sameJson(setup.before.clues, written.readBack.clues), 'clues 被改写');
+    return 'sequential / idempotent / legacy / readback / immutable other fields';
+  });
+
+  await check('B28 updateStoryRead 并发不丢读且保留同时发生的职业变动', async () => {
+    const setup = await pageEval(
+      cdp,
+      `const generation = (await db.getDiscoverySnapshot()).generation;
+       const rawDb = await new Promise((openResolve, openReject) => {
+         const open = indexedDB.open(${JSON.stringify(DB_NAME)}, 1);
+         open.onsuccess = () => openResolve(open.result);
+         open.onerror = () => openReject(open.error);
+       });
+       await new Promise((resolve, reject) => {
+         const tx = rawDb.transaction(['state'], 'readwrite');
+         const store = tx.objectStore('state');
+         const request = store.get('discovery');
+         request.onsuccess = () => {
+           const row = request.result;
+           row.value.narrativeCursor.storyReadSceneIds = Array.from({ length: 60 }, (_, index) => 'seed-scene-' + index);
+           row.value.narrativeCursor.storyContinuityReadIds = Array.from({ length: 60 }, (_, index) => 'seed-cont-' + index);
+           store.put(row);
+         };
+         tx.oncomplete = resolve;
+         tx.onerror = () => reject(tx.error);
+         tx.onabort = () => reject(tx.error);
+       });
+       const before = await db.getDiscoveryState();
+       return { before, generation };`,
+    );
+    assert(setup.before.professionProgress['nature.miner'].state === 'accepted', '职业夹具准备失败');
+    const concurrent = await pageEval(
+      cdp,
+      `const generation = ${setup.generation};
+       const professionChanged = await db.applyProfessionEvent({ action: 'SET_PAUSED', input: {
+         professionId: 'nature.miner', paused: true,
+         catalog: { games: [{ gameId: 'gold-miner', professions: ['nature.miner'] }], professions: [{ professionId: 'nature.miner' }], commissions: [], clues: [] }
+       }, generation: generation });
+       if (!professionChanged.ok) throw new Error(JSON.stringify(professionChanged));
+       const writes = [];
+       for (let index = 0; index < 8; index += 1) {
+         writes.push((async () => {
+           await new Promise((resolve) => setTimeout(resolve, index * 2));
+           return db.updateStoryRead({ sceneId: 'scene-' + index, continuityId: 'CONT-' + index, generation: generation });
+         })());
+       }
+       const results = await Promise.all(writes);
+       const state = await db.getDiscoveryState();
+       const capped = await db.updateStoryRead({ sceneId: 'scene-cap', continuityId: 'CONT-cap', generation: generation });
+       return { results, state, capped, professionChanged };`,
+    );
+    assert(concurrent.professionChanged.ok && concurrent.results.every((result) => result.ok), '并发写失败：' + JSON.stringify(concurrent));
+    const sceneIds = concurrent.capped.state.narrativeCursor.storyReadSceneIds;
+    const continuityIds = concurrent.capped.state.narrativeCursor.storyContinuityReadIds;
+    for (let index = 0; index < 8; index += 1) {
+      assert(sceneIds.indexOf('scene-' + index) >= 0, '并发丢 scene-' + index);
+      assert(continuityIds.indexOf('CONT-' + index) >= 0, '并发丢 CONT-' + index);
+    }
+    assert(concurrent.state.professionProgress['nature.miner'].paused === true, '并发职业变动被覆盖');
+    assert(concurrent.state.professionProgress['nature.miner'].acceptedAt === setup.before.professionProgress['nature.miner'].acceptedAt, '既有职业进度丢失');
+    const fresh = await pageEval(
+      cdp,
+      `db.close();
+       const opened = await db.open();
+       const state = await db.getDiscoveryState();
+       return { opened: opened.ok, state };`,
+    );
+    assert(fresh.opened, '重连失败');
+    assert(fresh.state.narrativeCursor.storySceneId === concurrent.capped.state.narrativeCursor.storySceneId, '重连后 storySceneId 丢失');
+    assert(sameJson(fresh.state.narrativeCursor.storyReadSceneIds, concurrent.capped.state.narrativeCursor.storyReadSceneIds), '重连后已读 scenes 丢失');
+    assert(sameJson(fresh.state.narrativeCursor.storyContinuityReadIds, concurrent.capped.state.narrativeCursor.storyContinuityReadIds), '重连后已读 continuity 丢失');
+    assert(concurrent.capped.state.narrativeCursor.storyReadSceneIds.length === 64, 'scene 列表未限制为 64');
+    assert(concurrent.capped.state.narrativeCursor.storyContinuityReadIds.length === 64, 'continuity 列表未限制为 64');
+    assert(concurrent.capped.state.narrativeCursor.storyReadSceneIds[63] === 'scene-cap', 'scene 未保留最近阅读');
+    assert(concurrent.capped.state.narrativeCursor.storyContinuityReadIds[63] === 'CONT-cap', 'continuity 未保留最近阅读');
+    const assetsAfterConcurrency = await pageEval(cdp, 'return await db.exportAll();');
+    assert(assetsAfterConcurrency.ok && assetsAfterConcurrency.payload.profiles.length === 1 && assetsAfterConcurrency.payload.runs.length === 0 && assetsAfterConcurrency.payload.claims.length === 0, '并发阅读写入产生业务资产');
+    const repeated = await pageEval(cdp, `return await db.updateStoryRead({ sceneId: 'scene-cap', continuityId: 'CONT-cap', generation: ${setup.generation} });`);
+    assert(repeated.ok && sameJson(repeated.state.narrativeCursor.storyReadSceneIds, sceneIds), '去重后重复写改变列表');
+    assert(sameJson(repeated.state.narrativeCursor.storyContinuityReadIds, continuityIds), '去重后重复写改变 continuity 列表');
+    return 'Promise.all / profession preserved / dedupe / bounded 64';
+  });
+
+  await check('B28b updateStoryRead 两个独立 DB 连接并发不丢读', async () => {
+    let page2 = null;
+    try {
+      page2 = await openSecondPage();
+      await pageEval(page2, 'const opened = await db.open(); if (!opened.ok) throw new Error(JSON.stringify(opened)); return true;');
+      const currentGeneration = (await pageEval(cdp, 'return (await db.getDiscoverySnapshot()).generation;'));
+      const inputA = { sceneId: 'tab-a-scene', continuityId: 'tab-a-cont', generation: currentGeneration };
+      const inputB = { sceneId: 'tab-b-scene', continuityId: 'tab-b-cont', generation: currentGeneration };
+      const firstPromise = pageEval(cdp, 'return await db.updateStoryRead(' + JSON.stringify(inputA) + ');');
+      const secondPromise = pageEval(page2, 'return await db.updateStoryRead(' + JSON.stringify(inputB) + ');');
+      const [first, second] = await Promise.all([firstPromise, secondPromise]);
+      assert(first.ok, '第一标签写失败：' + JSON.stringify(first));
+      assert(first.state.narrativeCursor.storyReadSceneIds.indexOf('tab-a-scene') >= 0, '第一标签返回未含新读');
+      assert(second.ok, '第二标签写失败：' + JSON.stringify(second));
+      const state = await pageEval(cdp, 'return await db.getDiscoveryState();');
+      assert(state.narrativeCursor.storyReadSceneIds.indexOf('tab-a-scene') >= 0, '跨连接丢 tab-a-scene');
+      assert(state.narrativeCursor.storyReadSceneIds.indexOf('tab-b-scene') >= 0, '跨连接丢 tab-b-scene');
+      assert(state.narrativeCursor.storyContinuityReadIds.indexOf('tab-a-cont') >= 0, '跨连接丢 tab-a-cont');
+      assert(state.narrativeCursor.storyContinuityReadIds.indexOf('tab-b-cont') >= 0, '跨连接丢 tab-b-cont');
+      assert(state.professionProgress['nature.miner'].state === 'accepted', '跨连接覆盖职业状态');
+      assert(second.state.narrativeCursor.storyReadSceneIds.indexOf('tab-a-scene') >= 0, '第二标签返回丢失第一标签已读');
+      assert(second.state.narrativeCursor.storyReadSceneIds.indexOf('tab-b-scene') >= 0, '第二标签返回未含新读');
+      assert(second.state.narrativeCursor.storyContinuityReadIds.indexOf('tab-a-cont') >= 0, '第二标签返回丢失第一标签 continuity');
+      assert(second.state.narrativeCursor.storyContinuityReadIds.indexOf('tab-b-cont') >= 0, '第二标签返回未含新 continuity');
+      return 'two pages / no lost reads';
+    } finally {
+      if (page2) {
+        try {
+          await pageEval(page2, 'db.close(); return true;');
+        } catch (err) {
+          /* ignore */
+        }
+        page2.close();
+      }
+    }
+  });
+
+  await check('B29 updateStoryRead 封存/解冻/旧代次与 resetDiscovery 守卫', async () => {
+    const result = await pageEval(
+      cdp,
+      `const beforeReset = await db.getDiscoveryState();
+       const archived = await db.setCareerArchived(true, { careerId: 'career-reading' });
+       const blocked = await db.updateStoryRead({ sceneId: 'blocked-scene', generation: archived.generation });
+       const afterBlocked = await db.getDiscoveryState();
+       const thawed = await db.setCareerArchived(false);
+       const stale = await db.updateStoryRead({ sceneId: 'stale-scene', generation: archived.generation });
+       const current = await db.updateStoryRead({ sceneId: 'current-scene', generation: thawed.generation });
+       const reset = await db.resetDiscovery();
+       const resetState = await db.getDiscoveryState();
+       const resetStale = await db.updateStoryRead({ sceneId: 'reset-stale', generation: current.generation });
+       return { beforeReset, archived, blocked, afterBlocked, thawed, stale, current, reset, resetState, resetStale };`,
+    );
+    assert(result.archived.ok && result.blocked.reason === 'career-archived', '封存守卫=' + JSON.stringify(result));
+    assert(sameJson(result.afterBlocked, result.beforeReset), '封存拒绝仍写入');
+    assert(result.thawed.ok && result.stale.reason === 'stale-generation', '解冻代次守卫=' + JSON.stringify(result.stale));
+    assert(result.current.ok && result.current.generation === result.thawed.generation, '解冻后当前代次写入失败');
+    assert(result.reset.ok && result.resetState === null, 'resetDiscovery 失败');
+    assert(result.resetStale.reason === 'stale-generation', 'reset 后代次守卫=' + JSON.stringify(result.resetStale));
+    assert((await pageEval(cdp, 'return await db.getDiscoveryState();')) === null, 'reset 后旧代次写入复活了游标');
+    return 'archive / thaw / stale generation / resetDiscovery';
+  });
+
+  await check('B29b updateStoryRead 完全重置清除游标并拒绝重置前连接', async () => {
+    let page2 = null;
+    try {
+      await pageEval(cdp, 'const reset = await db.resetAllCareer(); if (!reset.ok) throw new Error(JSON.stringify(reset)); return true;');
+      const beforeResetGeneration = (await pageEval(cdp, 'return await db.getDiscoveryGeneration();')).generation;
+      await pageEval(cdp, 'return await db.updateStoryRead({ sceneId: "before-reset", generation: ' + beforeResetGeneration + ' });');
+      page2 = await openSecondPage();
+      await pageEval(page2, 'const opened = await db.open(); if (!opened.ok) throw new Error(JSON.stringify(opened)); return true;');
+      const result = await pageEval(cdp, `const reset = await db.resetAllCareer(); return { reset, generation: reset.generation };`);
+      assert(result.reset.ok && result.reset.generation === beforeResetGeneration + 1, 'resetAllCareer=' + JSON.stringify(result));
+      const currentState = await pageEval(cdp, 'return await db.getDiscoveryState();');
+      const stale = await pageEval(page2, 'return await db.updateStoryRead({ sceneId: "after-reset-stale", generation: ' + beforeResetGeneration + ' });');
+      assert(currentState === null, '完全重置后游标仍在');
+      assert(!stale.ok && stale.reason === 'stale-generation', '旧连接写入=' + JSON.stringify(stale));
+      assert((await pageEval(cdp, 'return await db.getDiscoveryState();')) === null, '旧连接写入复活游标');
+      return 'resetAllCareer / stale tab rejected / cursor cleared';
+    } finally {
+      if (page2) {
+        try {
+          await pageEval(page2, 'db.close(); return true;');
+        } catch (err) {
+          /* ignore */
+        }
+        page2.close();
+      }
+    }
+  });
+
+  await check('B30 updateStoryRead 未来 profession schema fail closed 且零写入', async () => {
+    const result = await pageEval(
+      cdp,
+      `const opened = await db.open();
+       const generation = (await db.getDiscoveryGeneration()).generation;
+       await new Promise((resolve, reject) => {
+         const tx = opened.db.transaction(['state'], 'readwrite');
+         tx.objectStore('state').put({
+           key: 'discovery', schemaVersion: 1, updatedAt: '2099-01-01T00:00:00.000Z',
+           value: {
+             stage: 'GLIMPSED', clues: {}, runs: {}, professionVersion: 9,
+             futureOnly: { keep: true },
+             narrativeCursor: { storySceneId: 'future-scene', storyReadSceneIds: ['future-scene'], storyContinuityReadIds: ['future-cont'] },
+             updatedAt: '2099-01-01T00:00:00.000Z'
+           }
+         });
+         tx.oncomplete = resolve;
+         tx.onerror = () => reject(tx.error);
+         tx.onabort = () => reject(tx.error);
+       });
+       const before = await db.getState('discovery');
+       const rejected = await db.updateStoryRead({ sceneId: 'new-scene', continuityId: 'new-cont', generation });
+       const after = await db.getState('discovery');
+       const all = await db.exportAll();
+       return { before, rejected, after, assets: all.ok ? all.payload : null };`,
+    );
+    assert(!result.rejected.ok && result.rejected.reason === 'future-profession-version', '未来 schema=' + JSON.stringify(result.rejected));
+    assert(sameJson(result.before, result.after), '未来 schema 拒绝仍改写存档');
+    assert(result.after.futureOnly.keep === true && result.after.narrativeCursor.storySceneId === 'future-scene', '未来字段被降级');
+    assert(result.assets.profiles.length === 0 && result.assets.runs.length === 0 && result.assets.claims.length === 0, '阅读写入产生业务事件或资产');
+    return 'future-profession-version / zero write';
   });
 }
 

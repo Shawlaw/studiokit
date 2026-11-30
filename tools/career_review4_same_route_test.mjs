@@ -16,9 +16,12 @@ try {
   await Promise.all([a, b, c].map((p) => load(p, game)));
   const careerId = await a.evaluate('(async()=>{const d=ArcadeCareer.db,x=await d.ensureCareer({});for(const flag of ["C0.port_seen","C1.signal_fragment","C2.research_complete","C3.truth_found","C4.city_power_restored"])await d.putQuests(x.careerId,[{nodeId:"story:"+flag,status:"cleared",kind:"story-flag",flags:[flag]}]);return x.careerId})()');
   await Promise.all([a, b, c].map((p) => p.evaluate('ArcadeCareer.openCampaign()')));
-  const endings = await Promise.all([a, b, c].map((p, i) => p.evaluate('ArcadeCareer.ending.startEnding({approach:' + JSON.stringify(['combat', 'research', 'combat'][i]) + '})')));
-  if (endings.some((x) => !x.ok)) throw new Error(JSON.stringify(endings));
-  await Promise.all([a, b, c].map((p, i) => load(p, endings[i].url)));
+  const first = await a.evaluate('ArcadeCareer.ending.startEnding({approach:"combat"})');
+  if (!first?.ok) throw new Error('first ending failed: ' + JSON.stringify(first));
+  const endings = [first, ...await Promise.all([b, c].map((p, i) => p.evaluate('ArcadeCareer.ending.startEnding({approach:' + JSON.stringify(['research', 'combat'][i]) + '})')))];
+  if (!endings[2]?.ok || endings[2].ticketId !== endings[0].ticketId) throw new Error('same route must reuse one ticket: ' + JSON.stringify(endings));
+  if (endings[1]?.ok !== false || endings[1]?.reason !== 'occupied') throw new Error('different route must be rejected: ' + JSON.stringify(endings));
+  await Promise.all([a, c].map((p, i) => load(p, endings[i * 2].url)));
   await a.evaluate('ArcadeCareer.observe("boss.defeated",{theme:"mothership",level:6})');
   await c.evaluate('ArcadeCareer.observe("boss.defeated",{theme:"mothership",level:6})');
   const begin = '(()=>{const db=ArcadeCareer.db,real=db.settleEndingAndClaim;db.settleEndingAndClaim=async(args)=>{window.commitInput=args;await new Promise(resolve=>window.commit=resolve);return real(args)};void ArcadeCareer.finish({mode:"classic",outcome:"won"}).then(result=>window.settleResult=result);return true})()';

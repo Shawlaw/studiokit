@@ -551,7 +551,7 @@ check('body scrolls independently with contain', /\.ac-career-ui__body\s*\{[\s\S
 check('overlay safe-area on all edges', ['top', 'right', 'bottom', 'left'].every((edge) => componentsCss.includes('env(safe-area-inset-' + edge + ', 0px)')));
 check('overlay scrim token', /\.ac-career-ui__overlay\s*\{[\s\S]*?background:\s*var\(--ac-career-ui-scrim\)/.test(componentsCss));
 check('scroll lock class is namespaced', /html\.ac-career-ui-scroll-lock/.test(componentsCss));
-check('touch targets >=44px', /\.ac-career-ui button\s*\{[\s\S]*?min-height:\s*44px;/.test(componentsCss) && /min-width:\s*44px;/.test(componentsCss));
+check('touch targets >=44px', /\.ac-career-ui button,\s*\.ac-career-ui \[role="button"\]\s*\{[\s\S]*?min-height:\s*(?:44px|var\(--ac-career-ui-touch-size\));[\s\S]*?min-width:\s*(?:44px|var\(--ac-career-ui-touch-size\));/.test(componentsCss) && /--ac-career-ui-touch-size:\s*44px/.test(tokensCss));
 check('focus-visible exact outline', /outline:\s*var\(--ac-career-ui-focus-width\)\s+solid\s+var\(--ac-career-ui-gold-light\);[\s\S]*?outline-offset:\s*var\(--ac-career-ui-focus-offset\)/.test(componentsCss));
 check('reduced motion both guards', /\.ac-career-ui\[data-reduced-motion="true"\]/.test(componentsCss) && /@media\s*\(prefers-reduced-motion:\s*reduce\)/.test(componentsCss) && /animation:\s*none\s*!important/.test(componentsCss));
 check('horizontal overflow guards', /min-width:\s*0/.test(componentsCss) && /overflow-x:\s*hidden/.test(componentsCss) && /overflow-wrap:\s*anywhere/.test(componentsCss));
@@ -573,7 +573,7 @@ check('T15 token literals from prototype', [
 
 const primaryBlock = cssBlock('.ac-career-ui button.ac-career-ui__action--primary {');
 const secondaryBlock = cssBlock('.ac-career-ui button.ac-career-ui__action--secondary {');
-check('primary cascade beats generic button rule', primaryBlock.includes('background: var(--ac-career-ui-gold)') && primaryBlock.includes('color: var(--ac-career-ui-on-gold)'));
+check('primary cascade beats generic button rule', primaryBlock.includes('background: var(--ac-career-ui-primary)') && primaryBlock.includes('color: var(--ac-career-ui-on-gold)') && /--ac-career-ui-primary:\s*#d6b477/.test(tokensCss));
 check('secondary cascade keeps 1px border and transparent background', secondaryBlock.includes('border: var(--ac-career-ui-line-width) solid var(--ac-career-ui-secondary-border)') && secondaryBlock.includes('background: transparent'));
 const textActionBlock = cssBlock('.ac-career-ui button.ac-career-ui__action--secondary.ac-career-ui__action--text {');
 check('text action has zero border and normal weight', textActionBlock.includes('border: 0') && textActionBlock.includes('font-weight: var(--ac-career-ui-font-weight-normal)'));

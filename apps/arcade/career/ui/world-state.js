@@ -850,6 +850,11 @@
       chapters: chapters,
       endings: endings,
       endingChosen: normalizeApproach(raw.endingChosen || raw.chosen || raw.endingApproach),
+      endingRuns: isArray(raw.endingRuns) ? raw.endingRuns.filter(isObject).map((run) => ({
+        approach: normalizeApproach(String(run.commissionId || '').replace(/^ending\./, '')),
+        status: cleanText(run.status),
+        ticketId: cleanText(run.ticketId || run.runId),
+      })).filter((run) => run.approach) : [],
       epilogue: epilogue,
       currentChapter: idText(raw.currentChapter || raw.current),
       hasChapters: isArray(raw.chapters),
@@ -927,28 +932,31 @@
   function campaignSnapshotOf(context) {
     const c = isObject(context) ? context : {};
     const direct = [c.campaignState, c.storyState];
+    let endingRuns = [];
+    const withRuns = (snapshot) => snapshot ? Object.assign({}, snapshot, { endingRuns: endingRuns.length ? endingRuns : snapshot.endingRuns }) : null;
     for (let i = 0; i < direct.length; i += 1) {
       const snapshot = normalizeSnapshot(direct[i]);
-      if (snapshotUseful(snapshot)) return snapshot;
+      if (snapshot && snapshot.endingRuns.length) endingRuns = snapshot.endingRuns;
+      if (snapshotUseful(snapshot)) return withRuns(snapshot);
     }
     if (isObject(c.campaign)) {
       if (isObject(c.campaign.state)) {
         const snapshot = normalizeSnapshot(c.campaign.state);
-        if (snapshotUseful(snapshot)) return snapshot;
+        if (snapshotUseful(snapshot)) return withRuns(snapshot);
       } else if (typeof c.campaign.state === 'function') {
         const snapshot = normalizeSnapshot(invokeStateFunction(c.campaign, c));
-        if (snapshotUseful(snapshot)) return snapshot;
+        if (snapshotUseful(snapshot)) return withRuns(snapshot);
       }
       if (isObject(c.campaign.snapshot)) {
         const snapshot = normalizeSnapshot(c.campaign.snapshot);
-        if (snapshotUseful(snapshot)) return snapshot;
+        if (snapshotUseful(snapshot)) return withRuns(snapshot);
       }
     }
     if (isObject(c.state) && isObject(c.state.campaign)) {
       const snapshot = normalizeSnapshot(c.state.campaign);
-      if (snapshotUseful(snapshot)) return snapshot;
+      if (snapshotUseful(snapshot)) return withRuns(snapshot);
     }
-    return null;
+    return endingRuns.length ? withRuns(normalizeSnapshot({})) : null;
   }
 
   function campaignContentOf(context) {
@@ -1414,8 +1422,15 @@
       const rows = guideMap[chapter.chapterId];
       if (rows && rows.length) chapter.alternatives = rows;
     });
-    const model = { chapters: chapters, endings: [], endingChosen: endingChosen, endingVisible: false, epilogue: null, currentChapter: '' };
+    const activeEnding = !endingChosen && snapshot && snapshot.endingRuns.length === 1
+      ? snapshot.endingRuns[0].approach : null;
+    const conflictingEndings = !endingChosen && snapshot && snapshot.endingRuns.length > 1;
+    const model = { chapters: chapters, endings: [], endingChosen: endingChosen, activeEnding: activeEnding, conflictingEndings: conflictingEndings, endingVisible: false, epilogue: null, currentChapter: '' };
     model.endings = buildEndings(model, context, snapshot, content, flags, endingChosen);
+    model.endings.forEach((entry) => {
+      if (activeEnding) entry.available = entry.approach === activeEnding;
+      if (conflictingEndings) entry.available = false;
+    });
     model.endingVisible = isChapterComplete(chapters, 'C4') || flags.has('C4.city_power_restored');
     model.epilogue = resolveEpilogue(context, snapshot, content, endingChosen);
     model.currentChapter = (snapshot && snapshot.currentChapter) || firstOpenChapter(chapters) || lastCompleteChapter(chapters) || (chapters[0] && chapters[0].chapterId) || '';
@@ -1990,6 +2005,8 @@
     function endingsSectionOf(model) {
       const section = make('section', 'ac-career-world__section ac-career-world__endings');
       section.setAttribute('data-ending-visible', 'true');
+      section.setAttribute('data-ending-active', model.activeEnding || '');
+      section.setAttribute('data-ending-conflict', String(model.conflictingEndings));
       section.appendChild(make('h3', 'ac-career-world__heading', ENDINGS_HEADING));
       if (model.endingChosen) {
         section.setAttribute('data-ending-chosen', model.endingChosen);
@@ -1997,6 +2014,14 @@
         const title = chosenEntry && chosenEntry.title ? chosenEntry.title : APPROACH_FALLBACK[model.endingChosen].title;
         section.appendChild(make('p', 'ac-career-world__notice', CHOSEN_NOTE_PREFIX + '「' + title + '」' + CHOSEN_NOTE_SUFFIX));
         return section;
+      }
+      if (model.conflictingEndings) {
+        section.appendChild(make('p', 'ac-career-world__notice', '终局记录需要重新核对，暂不能继续签发。'));
+        return section;
+      }
+      if (model.activeEnding) {
+        const active = model.endings.find((entry) => entry.approach === model.activeEnding);
+        section.appendChild(make('p', 'ac-career-world__notice', '已经选定「' + (active ? active.title : model.activeEnding) + '」，先完成这一段。'));
       }
       section.appendChild(make('p', 'ac-career-world__hint', ENDINGS_NOTE));
       const readonly = !careerIdOf(liveContext);

@@ -3,7 +3,7 @@
 - 版本链：0.25.0 / SW `studiokit-arcade-0.25.0-v1`
 - 基线：0.24.6 任务状态提交 `6f83b8b`（0.24.6 候选为 `3098af0`）；集成分支 `feat/arcade-0.25.0`
 - 设计 / 回滚：[`DESIGN-0.25.0.md`](../../apps/arcade/DESIGN-0.25.0.md)
-- 状态：GATE_PASSED / APPROVE（候选 `1415a56`）；未 push、未发布，`PUBLISH_TO_MAIN` 未授权
+- 状态：REVIEW_FIXES / RELEASE_NOT_RUN；`1415a56` 的旧 APPROVE 不适用于本轮未提交修复；未 push、未发布，`PUBLISH_TO_MAIN` 未授权
 
 ## 1. D00 映射冻结
 
@@ -50,6 +50,23 @@
 第三轮 Reviewer 指出 4 个 Major：短视口展开按钮被裁切、repeat 误作离开 CTA、阅读保存与业务动作并发、15 条状态仅映射 2 条。已修复：展开按钮改为完整 44px 热区并压缩短视口留白；repeat 仅作重复工作叙事；所有业务 CTA 串行等待 `markStoryRead` 并同步内存状态；15 条状态均建立生产条件映射与 `recoveryStates` 投影。flow 新增展开热区、正文可达与游标落盘断言；最终 full 660/660、crossover 240/240、跨职业到港 10/10、PWA 18/18、profession-state 439/439。
 
 最终 Reviewer 增量确认 `职业搁置` 只认 paused、`前置尚未达标` 只认 locked、`空工作` 排除重叠状态，并加入显式 `recoveryPriority` 与 CONT-08。`1415a56` APPROVE。
+
+## 3.2 发版前复查修复（当前候选）
+
+Owner 要求继续复查并修复后，独立探针复现并修复以下问题：
+
+- 阅读游标曾以整份 discovery snapshot 回写，两个并发标签会互相覆盖；改为 `career-db.updateStoryRead()` 单事务合并，保留既有 `narrativeCursor` 字段，并按代次、封存、未来 schema 与重置守卫。新增 B27–B30 与 worker 游标测试。
+- 首次 `commissions.json` 503 曾被缓存为成功；改为缺失文件可重试、空目录不配置成功，港口错误卡与 `retryCareerCatalog()` 使用真实重试。
+- C4 完成后曾自动推荐并选中第一条终局；改为推荐/预览/显式确认分离，`story-scenes` 只接受真实 active/issued/ready-to-submit/selected 路线。
+- E01–E16 曾仅凭职业接受显示；内容增加显式 `trigger`/`requiredFacts`，运行时只认真实 arrival/start/receipt 与此前已提交事实。
+- 恢复状态曾只映射少数情况且缺少动作；现覆盖 15 种状态，工作卡、收据、港口与经历页均有对应恢复入口。
+- 两个标签曾可同时签发不同终局；`career-db.createRun()` 在同一 readwrite 事务内检查 live/ready-to-submit 终局与已结算 C5/标记行，同路线复用原票，异路线返回 `occupied`，已结算返回 `already-resolved`。
+- 首页打开的终局曾生成 `/apps/games/...` 404；bridge 将项目相对 `arcadeBase` 注入独立 ending commission 实例与 fallback URL。
+- 章节页曾把所有终局按钮保持可用；现读取权威 live runs，仅保留当前路线可操作，冲突旧档显示诚实错误且不删除数据。
+- 28 个 SVG 全部接入：9 个场景、3 个人物肖像、16 个职业图标；URL 保持项目相对。
+- 正式门禁注册表补入 0.24.4–0.25.0 新增 action/story/loader/migration/recovery/profession-state 测试，以及 `career_db`、跨职业到港、同路线互斥和真实 story runtime Chrome 门禁。
+
+当前已执行：aggregate static PASS（0 failed）、story runtime 8/8、DB 45/45、profession DB 37/37、continuity 9/9、scenes 30/30、ending reducer 35/35、components 282/282、style 15/15。L3 release profile 与独立复审尚未完成；旧 `career_world_state_test.mjs` 的信箱入口断言在 `95c95f8` 基线同样失败，未冒充本轮通过。
 
 ## 4. 未运行 / 未验证
 

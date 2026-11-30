@@ -893,7 +893,7 @@ async function runAsyncChecks() {
 
   await acheck('静态样式：44px 热区，无远程资源与根路径', async () => {
     assert.ok(source.includes('min-height: 44px'));
-    assert.ok(!/url\(|@import|https?:\/\/|\/assets\//.test(source));
+    assert.ok(!/url\(|@import|https?:\/\/|["']\/assets\//.test(source));
     assert.ok(!/function walletCreditsOf|function shipPriceOf|walletCreditsOf\(/.test(source));
     return 'style/static clean';
   });

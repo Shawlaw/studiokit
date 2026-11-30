@@ -1285,7 +1285,11 @@
         return invokeControlled(components, fn, announce);
       },
     });
+    const recovery = projection.view?.story?.recovery;
     if (fields.ok) {
+      if (recovery?.action === 'view-receipt' && recovery.runId && typeof outer.openCommittedReceipt === 'function') {
+        actions.push(Object.assign({ id: 'view-original-receipt', label: '查看原回执' }, invoked(() => outer.openCommittedReceipt(recovery.runId))));
+      }
       /* 终局收据在 0.22 提供「读后日谈」入口；组件路径必须保留同一玩家动作，
          不能被下一单职业委托顶掉后日谈。 */
       if (fields.ending && campaign) {
@@ -1304,6 +1308,14 @@
           actions.push(Object.assign({ id: 'return-to-town', label: CARD_TOWN_TEXT }, invoked(town)));
         }
       }
+    } else if (recovery?.action === 'reload-records' && typeof outer.rereadCareerRecords === 'function') {
+      actions.push(Object.assign({ id: 'reload-career-records', label: '重新读取存档' }, invoked(async () => {
+        const result = await outer.rereadCareerRecords();
+        return result?.ok === true && town ? town() : result;
+      })));
+    } else if (['retry-ending', 'retry-commission'].includes(recovery?.action) && typeof outer.retryCareerRecord === 'function') {
+      actions.push(Object.assign({ id: 'retry-career-run', label: fields.ending ? '再试这条路' : '重新尝试' }, invoked(outer.retryCareerRecord)));
+      if (town) actions.push(Object.assign(invoked(town), { id: 'return-to-town', label: CARD_TOWN_TEXT, kind: 'text' }));
     } else if (retry) {
       actions.push({
         id: 'retry-settlement',
@@ -1418,6 +1430,19 @@
     card.setAttribute('data-career-card', 'receipt');
     card.setAttribute('data-state', fields.ok ? 'success' : 'failure');
     if (fields.key) card.setAttribute('data-run-id', fields.key);
+    const recovery = projection.view?.story?.recovery;
+    if (recovery?.text) {
+      const status = doc.createElement('p');
+      status.className = 'ac-career-ui__caption';
+      status.setAttribute('data-story-recovery', recovery.key);
+      status.textContent = recovery.text;
+      card.appendChild(status);
+    }
+    const echo = fields.ok && projection.view?.story?.continuity?.[0];
+    if (echo && typeof components.ContinuityNote === 'function') {
+      const note = components.ContinuityNote({ ...echo, markRead: outer.markStoryRead });
+      if (note) card.appendChild(note);
+    }
     const actions = componentActionsOf(fields, projection, feedback, outer, components, outer.announce);
     const actionRow = doc.createElement('div');
     actionRow.className = 'ac-career-ui__actions';

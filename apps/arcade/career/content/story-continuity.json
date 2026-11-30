@@ -4,96 +4,128 @@
     {
       "id": "E01",
       "fact": "pendulum-tower.T2 / star-raid 首次到岗",
+      "trigger": { "kind": "arrival", "gameId": "star-raid" },
+      "requiredFacts": ["pendulum-tower.T2"],
       "conditional": "阿砾：“工地送来的照明施工记录上有你的名字。等灯接好了，晚归的人就好找码头了。”",
       "fallback": "阿砾：“这段航线需要一份可靠的巡航记录。”"
     },
     {
       "id": "E02",
       "fact": "star-raid.T2 / pendulum-tower.T2 接单",
+      "trigger": { "kind": "commission-start", "commissionId": "pendulum-tower.T2" },
+      "requiredFacts": ["star-raid.T2"],
       "conditional": "工头：“巡航组送来的航报说外侧观察位还需要改善。你带回的那份记录正好能给施工做参考。”",
       "fallback": "工头：“夜班的观察位置不太好，先把这段搭稳。”"
     },
     {
       "id": "E03",
       "fact": "memory-flip.T2 / solitaire.T3 回执",
+      "trigger": { "kind": "receipt", "commissionId": "solitaire.T3" },
+      "requiredFacts": ["memory-flip.T2"],
       "conditional": "值班员：“你整理过的旧照片里就有这类副联。两份资料可以并排放着，别把它们混成一份。”",
       "fallback": "值班员：“这份交接记录有了可以核验的副本。”"
     },
     {
       "id": "E04",
       "fact": "solitaire.T3 / memory-flip.T3 接单",
+      "trigger": { "kind": "commission-start", "commissionId": "memory-flip.T3" },
+      "requiredFacts": ["solitaire.T3"],
       "conditional": "档案员：“调度室留下的副联有了顺序。旧索引也该这样整理，找不到的页先空着。”",
       "fallback": "档案员：“旧索引的页码散落在不同记录里。”"
     },
     {
       "id": "E05",
       "fact": "merge-2048.T3 / mole-whack.T3 回执",
+      "trigger": { "kind": "receipt", "commissionId": "mole-whack.T3" },
+      "requiredFacts": ["merge-2048.T3"],
       "conditional": "维修员：“你那份电路底稿有帮助。现在现场也有了独立记录，不必只信纸上的模型。”",
       "fallback": "维修员：“检修副本已经交接，等值班组核对。”"
     },
     {
       "id": "E06",
       "fact": "mole-whack.T3 / merge-2048.T4 接单",
+      "trigger": { "kind": "commission-start", "commissionId": "merge-2048.T4" },
+      "requiredFacts": ["mole-whack.T3"],
       "conditional": "黎序：“现场记录告诉我们哪里还不确定。模型要留下能被人工复核的余地。”",
       "fallback": "黎序：“这次需要验证备用模型。”"
     },
     {
       "id": "E07",
       "fact": "snowbells.T3 / snake-run.T3 回执",
+      "trigger": { "kind": "receipt", "commissionId": "snake-run.T3" },
+      "requiredFacts": ["snowbells.T3"],
       "conditional": "观测员：“雪谷和林地的记录都有独立时标。你带回来的两份材料不必彼此依赖。”",
       "fallback": "观测员：“这是一份独立的生态观察。”"
     },
     {
       "id": "E08",
       "fact": "snake-run.T3 / snowbells.T3 回执",
+      "trigger": { "kind": "receipt", "commissionId": "snowbells.T3" },
+      "requiredFacts": ["snake-run.T3"],
       "conditional": "巡查员：“林地那份记录也保存了观测周期。两份放一起，比只看铃声可靠。”",
       "fallback": "巡查员：“冰桥记录有了独立时标。”"
     },
     {
       "id": "E09",
       "fact": "gravity-flip.T3 / shadow-leap.T2 回执",
+      "trigger": { "kind": "receipt", "commissionId": "shadow-leap.T2" },
+      "requiredFacts": ["gravity-flip.T3"],
       "conditional": "黎序：“你之前测得的相位与这份遗迹记录可以交叉核对。先把原始数据保存好。”",
       "fallback": "黎序：“卷轴资料可以作为另一份独立记录。”"
     },
     {
       "id": "E10",
       "fact": "shadow-leap.T2 / gravity-flip.T3 回执",
+      "trigger": { "kind": "receipt", "commissionId": "gravity-flip.T3" },
+      "requiredFacts": ["shadow-leap.T2"],
       "conditional": "黎序：“遗迹里那份记录有了新的参照。不是因为两个结果相似就能定论，我们会继续核实。”",
       "fallback": "黎序：“这组相位记录可以参与对时。”"
     },
     {
       "id": "E11",
       "fact": "gold-miner.T2 / block-drop.T2 回执",
+      "trigger": { "kind": "receipt", "commissionId": "block-drop.T2" },
+      "requiredFacts": ["gold-miner.T2"],
       "conditional": "仓管员：“上次矿场送来的采集记录是你经手的吧？这回库位也标清楚了，交接省了不少事。”",
       "fallback": "仓管员：“零件的库位已经确认。”"
     },
     {
       "id": "E12",
       "fact": "block-drop.T3 / road-rush.T3 回执",
+      "trigger": { "kind": "receipt", "commissionId": "road-rush.T3" },
+      "requiredFacts": ["block-drop.T3"],
       "conditional": "调度员：“库存有了可信底稿，路线也有了记录。你这两趟活刚好能互相印证。”",
       "fallback": "调度员：“驿站路线资料已经核验。”"
     },
     {
       "id": "E13",
       "fact": "road-rush.T3 / block-drop.T4 接单",
+      "trigger": { "kind": "commission-start", "commissionId": "block-drop.T4" },
+      "requiredFacts": ["road-rush.T3"],
       "conditional": "仓管员：“你跑过的驿站路线已经入档。我们把货单整理清楚，后面的人便知道怎样交接。”",
       "fallback": "仓管员：“这次需要一块清楚的周转区域。”"
     },
     {
       "id": "E14",
       "fact": "gomoku.T2 / blackjack.T3 回执",
+      "trigger": { "kind": "receipt", "commissionId": "blackjack.T3" },
+      "requiredFacts": ["gomoku.T2"],
       "conditional": "值班员：“棋谱能帮我们看懂局面，风险演练能提醒我们别把一种结果当必然。两份都留着。”",
       "fallback": "值班员：“这批演练样本已经核验。”"
     },
     {
       "id": "E15",
       "fact": "brick-breaker.T3 / shadow-leap.T3 接单",
+      "trigger": { "kind": "commission-start", "commissionId": "shadow-leap.T3" },
+      "requiredFacts": ["brick-breaker.T3"],
       "conditional": "观察员：“旧站封条的副本有了来源记录。你的探索资料也照这个办法，写明在哪儿看到的。”",
       "fallback": "观察员：“这次只记录实际到过的位置。”"
     },
     {
       "id": "E16",
       "fact": "blackjack.T3 / gomoku.T3 回执",
+      "trigger": { "kind": "receipt", "commissionId": "gomoku.T3" },
+      "requiredFacts": ["blackjack.T3"],
       "conditional": "推演员：“风控窗口留的那份记录提醒我，推演不是预言。棋谱只是我们讨论的起点。”",
       "fallback": "推演员：“这份棋谱已经归档。”"
     }

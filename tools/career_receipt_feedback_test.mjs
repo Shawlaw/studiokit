@@ -393,7 +393,7 @@ assert(bridgeSource.includes('return withStoryTimeout(storyFeedbackPipeline(norm
 assert(bridgeSource.includes('return storyFeedbackFor(result, storyRecord);'), 'bridge waits for structured evidence result');
 assert(bridgeSource.includes('return Promise.resolve(syncCampaignFlags(false))'), 'bridge syncs C1 at settlement');
 assert(bridgeSource.includes('return loadStorySnapshot().then('), 'bridge reads snapshot after persistence');
-assert(bridgeSource.includes('renderCommissionReceipt(normalized, storyFeedback);'), 'bridge renders after persistence');
+assert(bridgeSource.includes('renderCommissionReceipt(normalized, storyFeedback, run);'), 'bridge renders after persistence');
 assert(bridgeSource.includes("storyFeedback: storyFeedbackForUi(feedback),"), 'bridge strips internal flags before UI');
 assert(bridgeSource.includes("delete out.__newChapterFlags;"), 'internal chapter flags never reach UI');
 assert(bridgeSource.includes("delete out.__receiptFlags;"), 'internal receipt flags never reach UI');

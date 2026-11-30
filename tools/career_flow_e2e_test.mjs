@@ -2030,14 +2030,20 @@ async function checkPortArrivalCompact(cdp) {
       !!(placement.expand && placement.expand.hit && placement.expand.inViewport && placement.expand.h >= 44)), J(placement));
   await pressVisible(cdp, '[data-career-panel="town"] .ac-career-ui__story-expand', '展开正式剧情');
   const sceneId = await cdp.evaluate(`document.querySelector('[data-career-panel="town"] [data-scene-id]')?.getAttribute('data-scene-id') || ''`);
-  const readResult = await cdp.evaluate(`(async () => window.ArcadeCareer.markStoryRead(${J(sceneId)}))()`);
+  const cursorContainsScene = `(async () => {
+    const state = await window.ArcadeCareer.db.getDiscoveryState();
+    return state?.narrativeCursor?.storyReadSceneIds?.includes(${J(sceneId)}) === true;
+  })()`;
+  await cdp.waitFor(cursorContainsScene, { timeout: 5000 });
   const sceneRead = await cdp.evaluate(`(() => {
     const scene = document.querySelector('[data-career-panel="town"] [data-scene-id]');
-    const id = scene && scene.getAttribute('data-scene-id');
-    const cursor = window.ArcadeCareer.state().narrativeCursor || {};
-    return { id, read: !!id && Array.isArray(cursor.storyReadSceneIds) && cursor.storyReadSceneIds.includes(id), expanded: scene && scene.classList.contains('ac-career-ui__chapter--expanded') };
+    const paragraphs = Array.from(scene?.querySelectorAll('.ac-career-ui__chapter-paragraphs') || []);
+    return {
+      expanded: scene?.classList.contains('ac-career-ui__chapter--expanded'),
+      reachable: paragraphs.length > 0 && paragraphs.every((paragraph) => paragraph.getClientRects().length > 0),
+    };
   })()`);
-  gate('PORT 短视口展开后正式正文可达且阅读游标真实落盘', readResult && readResult.ok === true && sceneRead.read === true && sceneRead.expanded === true, J({ sceneRead, readResult }));
+  gate('PORT 短视口展开后正式正文可达且阅读游标真实落盘', sceneRead.expanded === true && sceneRead.reachable === true && await cdp.evaluate(cursorContainsScene), J(sceneRead));
   await cdp.send('Emulation.setDeviceMetricsOverride', { ...viewport, width: 390, height: 844 });
   await sleep(150);
   await pressVisible(cdp, '[data-career-panel="town"] [role="tablist"] [data-tab="work"]', '工作页');

@@ -209,11 +209,14 @@
     worldWorkContent: null,
     contentRequested: false,
     contentPromise: null,
+    catalogRetry: null,
     careerContentLoaded: false,
     commissionRun: null,
     commissionEvents: [],
     commissionSeq: 0,
     commissionLastResult: null,
+    rejectedCommissionTicket: false,
+    careerMigrationApplied: false,
     commissionActivated: false,
     commissionConfigured: false,
     commissionLastCareerId: null,
@@ -797,7 +800,7 @@
     return inlineDetectGameId();
   }
 
-  function fetchJson(url) {
+  function fetchJson(url, allowArray) {
     if (!url || typeof WINDOW.fetch !== 'function') return Promise.resolve({ ok: false, reason: 'fetch-unavailable' });
     var controller = null;
     try {
@@ -825,7 +828,7 @@
             return response.json();
           })
           .then(function (data) {
-            if (!isObject(data)) return { ok: false, reason: 'not-object' };
+            if (!isObject(data) && !(allowArray === true && Array.isArray(data))) return { ok: false, reason: 'not-object' };
             return { ok: true, data: data };
           })
           .catch(function (err) {
@@ -1071,10 +1074,12 @@
   /* ---------------------------------------------------------------- 0.16 职业委托内容/ticket */
 
   /** 可选内容：不存在/坏档都不影响经典与 0.15 线索（fail-open）。 */
-  function loadCareerContent() {
-    if (internal.contentRequested) return internal.contentPromise || Promise.resolve();
+  function loadCareerContent(options) {
+    if (internal.contentPromise) return internal.contentPromise;
+    if (internal.contentRequested && !(options && options.retry === true)) return Promise.resolve();
     internal.contentRequested = true;
     function one(name, key, pick) {
+      if (internal[key]) return Promise.resolve();
       return fetchJson(contentUrlSafe(name))
         .then(function (result) {
           if (result.ok && result.data) {
@@ -1087,7 +1092,7 @@
     var all = Promise.all([
       loadNarrativeContent(),
       one('commissions.json', 'commissionContent', function (data) {
-        return Array.isArray(data.commissions) ? data.commissions : null;
+        return Array.isArray(data.commissions) && data.commissions.length > 0;
       }),
       one('items.json', 'itemsContent', function (data) {
         return Array.isArray(data.ships) || Array.isArray(data.modules) ? data : null;
@@ -1138,9 +1143,9 @@
       one('story-professions-2.json', 'storyCopy2', function (data) { return data && isObject(data.professions) ? data : null; }),
       one('story-professions-3.json', 'storyCopy3', function (data) { return data && isObject(data.professions) ? data : null; }),
       one('story-professions-4.json', 'storyCopy4', function (data) { return data && isObject(data.professions) ? data : null; }),
-      fetchJson(joinUrl(internal.careerDir, 'art/manifest.json')).then(function (result) {
+      internal.storyAssetManifest || fetchJson(joinUrl(internal.careerDir, 'art/manifest.json'), true).then(function (result) {
         if (result.ok && Array.isArray(result.data)) internal.storyAssetManifest = result.data;
-      }).catch(function () {}),
+      }),
     ]).then(function () {
       internal.chapterFiles = {
         C0: internal.c00 || null,
@@ -1161,8 +1166,20 @@
       if (commissionModule()) configureCommissionContent();
       configureCareerModules();
     });
-    internal.contentPromise = all;
-    return all;
+    internal.contentPromise = all.finally(function () { internal.contentPromise = null; });
+    return internal.contentPromise;
+  }
+
+  function retryCareerCatalog() {
+    if (internal.catalogRetry) return internal.catalogRetry;
+    internal.catalogRetry = Promise.resolve(internal.contentPromise).then(function () {
+      if (!internal.commissionConfigured) internal.commissionContent = null;
+      return Promise.all([ensureLazyModule('commission'), loadCareerContent({ retry: true })]);
+    }).then(function () {
+      configureCommissionContent();
+      return internal.commissionConfigured ? { ok: true } : { ok: false, reason: 'catalog-unavailable' };
+    }).finally(function () { internal.catalogRetry = null; });
+    return internal.catalogRetry;
   }
 
   function configureCareerModules() {
@@ -1181,6 +1198,7 @@
       endings: [internal.endingCombatContent, internal.endingResearchContent, internal.endingRescueContent].filter(Boolean),
       evidence: internal.registryContent || null,
       db: api.db || null,
+      arcadeBase: api.gameId ? '../' : internal.base || './',
     };
     ['materials', 'crafting', 'professions', 'storyEvidence', 'routePlanner', 'campaign', 'ending'].forEach(function (name) {
       var mod = readGlobal(name);
@@ -1257,7 +1275,7 @@
           ? internal.worldWorkContent.commissionIds.slice() : [],
         worldWork: internal.worldWorkContent || null,
       });
-      internal.commissionConfigured = true;
+      internal.commissionConfigured = !!(result && result.ok === true);
       if (result && result.errors && result.errors.length) {
         warnOnce('commission-content', result.errors.join('; '));
       }
@@ -1377,6 +1395,7 @@
         return Promise.resolve(mod.validateTicket({ ticketId: ticketId, ticket: stored, gameId: api.gameId })).then(async function (result) {
           if (!result || !result.ok || !result.commission || !result.run) {
             addReason('commission-ticket-rejected:' + ((result && result.reason) || 'unknown'));
+            internal.rejectedCommissionTicket = true;
             return null;
           }
           if (typeof result.commission.commissionId !== 'string' || result.commission.commissionId.indexOf('ending.') !== 0) {
@@ -1388,6 +1407,7 @@
             });
             if (!gate || gate.ok !== true) {
               addReason('commission-ticket-gate-rejected:' + ((gate && gate.reason) || 'unknown'));
+              internal.rejectedCommissionTicket = true;
               return null;
             }
           }
@@ -1577,12 +1597,12 @@
           /* 终局也走同一条剧情反馈管线：等真实记录结果，再展示收据（不静默吞错）。 */
           return withStoryTimeout(storyFeedbackPipeline(normalized, run))
             .then(function (feedback) {
-              renderCommissionReceipt(normalized, feedback);
+              renderCommissionReceipt(normalized, feedback, run);
               return normalized;
             })
             .catch(function (err) {
               warnOnce('story-evidence', err);
-              renderCommissionReceipt(normalized, storyFeedbackFailure(normalized));
+              renderCommissionReceipt(normalized, storyFeedbackFailure(normalized), run);
               return normalized;
             });
         })
@@ -1629,12 +1649,12 @@
           return attachArchiveFollowUp(feedback, normalized, mod, run.careerId, photoWasLocked);
         }))
           .then(function (storyFeedback) {
-            renderCommissionReceipt(normalized, storyFeedback);
+            renderCommissionReceipt(normalized, storyFeedback, run);
             return normalized;
           })
           .catch(function (err) {
             warnOnce('story-evidence', err);
-            renderCommissionReceipt(normalized, storyFeedbackFailure(normalized));
+            renderCommissionReceipt(normalized, storyFeedbackFailure(normalized), run);
             return normalized;
           });
       })
@@ -1981,7 +2001,7 @@
     return out;
   }
 
-  function renderCommissionReceipt(result, feedback) {
+  function renderCommissionReceipt(result, feedback, run) {
     var payload = {
       api: api,
       result: clone(result),
@@ -1994,6 +2014,10 @@
       openTown: openTown,
       openCampaign: openCampaign,
       openMailbox: openMailbox,
+      markStoryRead: storyReadAtGeneration(),
+      retryCareerRecord: run ? function () { return retryCareerRun(run); } : null,
+      rereadCareerRecords: rereadCareerRecords,
+      openCommittedReceipt: openCommittedReceipt,
     };
     function show() {
       var receiptUi = readUi('receipt');
@@ -2021,7 +2045,8 @@
       .then(function () {
         payload.uiComponents = readUi('components');
         payload.uiHarbor = readUi('harbor');
-        return careerView({ surface: 'receipt' });
+        var receipt = result && result.ok === true && result.receipt;
+        return careerView({ surface: 'receipt', receiptRunId: receipt && (receipt.runId || receipt.receiptId), receiptCurrent: !!run });
       })
       .then(function (view) {
         payload.careerView = view || null;
@@ -2344,6 +2369,7 @@
           now: nowIso(),
         })).then(function (result) {
           if (retryOnStale && isStaleGenerationResult(result)) return loadDiscoverySnapshot(db, false);
+          if (result && result.ok === true && result.duplicate !== true) internal.careerMigrationApplied = true;
           if (result && (result.ok || isStaleGenerationResult(result))) return db.getDiscoverySnapshot();
           return snapshot;
         });
@@ -2720,7 +2746,10 @@
   }
 
   function openInvitation(extra) {
-    return Promise.all([ensureLazyModule('invitation'), ensureLazyModule('commission'), loadCareerContent()]).then(function (modules) {
+    return Promise.all([
+      ensureLazyModule('invitation'), ensureLazyModule('commission'), ensureLazyModule('professionView'),
+      ensureCareerUi(), loadCareerContent(),
+    ]).then(function (modules) {
       var mod = modules[0];
       if (!mod || typeof mod.open !== 'function') return { ok: false, reason: 'invitation-unavailable' };
       configureCommissionContent();
@@ -2786,8 +2815,7 @@
       if (available) {
         projection.story.nextAction = {
           kind: 'ending',
-          approach: available.approach || null,
-          label: typeof available.title === 'string' && available.title ? available.title : '去看看星塔',
+          label: '选择终局路线',
         };
       }
       return projection;
@@ -3488,36 +3516,194 @@
     });
   }
 
+  function storyReadAtGeneration() {
+    var generation = internal.discoveryGeneration;
+    return function (sceneId, continuityId) { return markStoryRead(sceneId, continuityId, generation); };
+  }
+
   /** 玩家实际提交阅读/展开后才推进纯阅读游标，不写业务 flags。 */
-  function markStoryRead(sceneId, continuityId) {
+  function markStoryRead(sceneId, continuityId, generation) {
     return waitReady(READY_TIMEOUT_MS).then(function () {
-      var state = stateSnapshot();
-      var cursor = isObject(state.narrativeCursor) ? state.narrativeCursor : {};
-      var scenes = Array.isArray(cursor.storyReadSceneIds) ? cursor.storyReadSceneIds.slice() : [];
-      var echoes = Array.isArray(cursor.storyContinuityReadIds) ? cursor.storyContinuityReadIds.slice() : [];
-      if (typeof sceneId === 'string' && sceneId && scenes.indexOf(sceneId) < 0) scenes.push(sceneId);
-      if (typeof continuityId === 'string' && continuityId && echoes.indexOf(continuityId) < 0) echoes.push(continuityId);
-      if (scenes.length === (cursor.storyReadSceneIds || []).length && echoes.length === (cursor.storyContinuityReadIds || []).length) return { ok: true };
-      state.narrativeCursor = Object.assign({}, cursor, {
-        storySceneId: typeof sceneId === 'string' && sceneId ? sceneId : (cursor.storySceneId || null),
-        storyReadSceneIds: scenes.slice(-64),
-        storyContinuityReadIds: echoes.slice(-64),
-      });
-      return saveState(state).then(function (result) {
-        if (result && result.ok === true) {
-          var discovery = readGlobal('discovery');
-          internal.discoveryState = discovery && typeof discovery.normalizeState === 'function'
-            ? discovery.normalizeState(state) : clone(state);
+      if (isSilentTestOnly() || !internal.dbUsable) return { ok: false, reason: 'db-unavailable' };
+      var db = readGlobal('db');
+      if (!db || typeof db.updateStoryRead !== 'function') return { ok: false, reason: 'db-unavailable' };
+      var expectedGeneration = generation === undefined ? internal.discoveryGeneration : generation;
+      return db.updateStoryRead({ sceneId: sceneId, continuityId: continuityId, generation: expectedGeneration }).then(function (result) {
+        if (result && (result.ok === true || isStaleGenerationResult(result))) {
+          return loadDiscoveryStateFromDb().then(function () { return result; });
         }
-        return result;
+        return result || { ok: false, reason: 'write-failed' };
       });
+    }).catch(function (err) {
+      warnOnce('story-read', err);
+      return { ok: false, reason: 'write-failed' };
     });
   }
 
-  /** 0.25：加性附上正式 scene 与文案副本；只读事实，只写阅读游标。 */
-  function attachStoryScene(projection, facts) {
+  async function attachContinuity(projection, module, snapshot, request, rows, accepted, cursor) {
+    var content = internal.storyContinuityContent;
+    if (!module || !content || !request || !snapshot.careerId) return;
+    var games = careerCatalog().games || [];
+    var gameByProfession = Object.create(null);
+    games.forEach(function (game) {
+      (game.professions || []).forEach(function (id) { gameByProfession[id] = game.gameId; });
+    });
+    var completed = Object.create(null);
+    snapshot.quests.forEach(function (row) {
+      if (row && row.kind === 'commission' && row.status === 'cleared') completed[row.nodeId] = row.firstClearedAt || row.clearedAt || null;
+    });
+    var readIds = Array.isArray(cursor.storyContinuityReadIds) ? cursor.storyContinuityReadIds : [];
+    var db = readGlobal('db');
+    function resolve(row, trigger, at, historical) {
+      var facts = Object.create(null);
+      Object.keys(completed).forEach(function (id) {
+        var clearedAt = completed[id];
+        if (historical ? at && clearedAt && Date.parse(clearedAt) <= Date.parse(at) : true) facts[id] = true;
+      });
+      var echo = module.resolveCrossover(content, row.id, {
+        acceptedGameIds: accepted.map(function (id) { return gameByProfession[id]; }).filter(Boolean),
+        facts: facts,
+        trigger: trigger,
+      });
+      return echo ? { id: echo.id, text: echo.text, at: at || null, read: readIds.indexOf(echo.id) >= 0 } : null;
+    }
+    if (request.surface === 'journal') {
+      var startTriggers = content.crossovers.map(function (row) { return module.triggerOf(content, row.id); }).filter(function (trigger) {
+        return trigger && trigger.kind === 'commission-start';
+      });
+      var issued = db && typeof db.listRuns === 'function' && startTriggers.length ? await db.listRuns({
+        careerId: snapshot.careerId,
+        mode: 'commission',
+        statuses: ['issued', 'active', 'ready-to-submit', 'claimed', 'cleared', 'failed', 'abandoned', 'settled'],
+      }) : null;
+      projection.story.continuityHistory = content.crossovers.map(function (row) {
+        var trigger = module.triggerOf(content, row.id);
+        if (!trigger) return null;
+        if (trigger.kind === 'receipt') {
+          if (!Object.prototype.hasOwnProperty.call(completed, trigger.commissionId)) return null;
+          return resolve(row, trigger, completed[trigger.commissionId], true);
+        }
+        if (trigger.kind === 'arrival') {
+          var id = accepted.find(function (id) { return gameByProfession[id] === trigger.gameId && rows[id].firstArrivalAt; });
+          return id ? resolve(row, trigger, rows[id].firstArrivalAt, true) : null;
+        }
+        var at = issued && issued.ok === true ? issued.runs.filter(function (run) {
+          return run.commissionId === trigger.commissionId && (run.issuedAt || run.startedAt);
+        }).map(function (run) { return run.issuedAt || run.startedAt; }).sort()[0] : null;
+        return at ? resolve(row, trigger, at, true) : null;
+      }).filter(Boolean).sort(function (a, b) { return (a.at || '').localeCompare(b.at || ''); });
+      return;
+    }
+    if (request.surface === 'receipt' && request.receiptRunId && db && typeof db.getClaim === 'function') {
+      var claim = await db.getClaim(request.receiptRunId);
+      var receipt = claim && (claim.receipt || claim);
+      if (!receipt || (claim.careerId || receipt.careerId) !== snapshot.careerId) return;
+      var receiptTrigger = { kind: 'receipt', commissionId: receipt.commissionId };
+      projection.story.continuity = content.crossovers.map(function (row) {
+        return resolve(row, receiptTrigger, receipt.claimedAt || claim.claimedAt, true);
+      }).filter(function (echo) { return echo && !echo.read; }).slice(0, 1);
+      return;
+    }
+    if (request.surface === 'port' && request.arrivalGameId && accepted.some(function (id) {
+      return gameByProfession[id] === request.arrivalGameId && rows[id].firstArrivalPending === true;
+    })) {
+      var arrivalTrigger = { kind: 'arrival', gameId: request.arrivalGameId };
+      projection.story.continuity = content.crossovers.map(function (row) { return resolve(row, arrivalTrigger); })
+        .filter(function (echo) { return echo && !echo.read; }).slice(0, 1);
+      return;
+    }
+    if (request.surface === 'work') {
+      (projection.commissions || []).some(function (commission) {
+        if (commission.cleared === true || commission.unlocked === false || commission.historicalOnly === true) return false;
+        var trigger = { kind: 'commission-start', commissionId: commission.commissionId };
+        var echo = content.crossovers.map(function (row) { return resolve(row, trigger); }).find(function (item) { return item && !item.read; });
+        if (!echo) return false;
+        commission.storyEcho = echo;
+        return true;
+      });
+    }
+  }
+
+  function attachStoryRecovery(projection, continuity, discovery, facts, snapshot, request, chapterPlan) {
+    var content = internal.storyContinuityContent;
+    if (!continuity || !content || !request || internal.careerArchived) return;
+    var story = projection.story;
+    var surface = request.surface;
+    var professions = Array.isArray(projection.professions) ? projection.professions : [];
+    var rows = Array.isArray(projection.commissions) ? projection.commissions : [];
+    var runs = Array.isArray(snapshot.runs) && snapshot.runs.length ? snapshot.runs
+      : (Array.isArray(facts.context.history) ? facts.context.history : []);
+    var next = story.nextActionV2 || story.nextAction;
+    var recovery = [];
+    function stateCopy(key, action, params) {
+      var copy = continuity.resolveState(content, key);
+      if (!copy) return null;
+      var authored = /^『([^』]+)』/.exec(copy.text);
+      return Object.assign({ key: key, text: authored ? authored[1] : copy.text, action: action || null }, params);
+    }
+    function add(key, action, params) {
+      var copy = stateCopy(key, action, params);
+      if (copy) recovery.push(copy);
+    }
+    if ((surface === 'port' || surface === 'work') && projection.catalogUnavailable) {
+      add('目录加载中', 'retry-catalog');
+    } else if (surface === 'port') {
+      if (internal.rejectedCommissionTicket) add('票据异常', 'reload-records');
+      if (internal.careerMigrationApplied) add('迁移旧档');
+      if (!next) {
+        var opened = discovery && discovery.clues || {};
+        var progress = discovery && discovery.professionProgress || {};
+        var unreadDecision = Object.keys(opened).find(function (id) {
+          var invitation = opened[id] && opened[id].openedAt && invitationForClue(id, true);
+          var row = invitation && progress[invitation.professionId];
+          return invitation && invitation.canAccept === true && row && row.state === 'read';
+        });
+        if (unreadDecision) add('邀请已读未接受', 'view-invitation', { clueId: unreadDecision });
+        if (!unreadDecision && !runs.length && professions.length && !story.firstArrival) {
+          if (professions.every(function (row) { return row.paused; })) {
+            add('职业搁置', 'view-work');
+          } else if (chapterPlan && chapterPlan.ok === true && chapterPlan.gaps.length > 0) {
+            add('前置尚未达标', 'view-chapters');
+          } else {
+            add('空工作');
+          }
+        }
+      }
+    } else if (surface === 'work') {
+      professions.forEach(function (row) {
+        if (row.paused === true) row.storyRecovery = stateCopy('职业搁置', 'resume-profession');
+      });
+      rows.forEach(function (row) {
+        if (row.historicalOnly || row.readOnly) return;
+        var id = row.commissionId;
+        var run = runs.find(function (item) { return item.commissionId === id; });
+        var status = run && run.status;
+        var quest = snapshot.quests.find(function (item) { return item.kind === 'commission' && item.nodeId === id && item.status === 'cleared'; });
+        if (status === 'ready-to-submit') row.storyRecovery = stateCopy('达标未提交', 'submit');
+        else if (status === 'issued' || status === 'active') row.storyRecovery = stateCopy('已签发/进行中', 'resume');
+        else if (quest) row.storyRecovery = stateCopy('已成功', quest.firstClearReceiptId ? 'view-receipt' : null, { runId: quest.firstClearReceiptId });
+        else if (status === 'failed' || status === 'abandoned') row.storyRecovery = stateCopy('已失败/放弃', 'retry');
+        else if (row.unlocked === false) row.storyRecovery = stateCopy('前置尚未达标', 'view-chapters');
+        else row.storyRecovery = stateCopy('已接受但未建 run', 'start');
+      });
+      if (!rows.length && !runs.length && !next && !story.firstArrival && !recovery.length && professions.every(function (row) { return !row.paused; })) add('空工作');
+    } else if (surface === 'journal') {
+      if (!(story.history || []).length && !(story.continuityHistory || []).length) add('空经历');
+    } else if (surface === 'receipt' && request.receiptCurrent === true) {
+      var last = internal.commissionLastResult || {};
+      if (last.ok === true && last.duplicate === true) add('结算重复', 'view-receipt', { runId: request.receiptRunId });
+      else if (last.ok === true) add('已成功');
+      else if (last.reason === 'ticket-mismatch') add('票据异常', 'reload-records');
+      else if (last.ok === false && last.approach) add('终局未成功', 'retry-ending', { approach: last.approach });
+      else if (last.ok === false) add('已失败/放弃', 'retry-commission');
+    }
+    story.recoveryStates = recovery;
+    story.recovery = recovery[0] || null;
+  }
+
+  /** 文案和场景只消费当前界面获准显示的事实。 */
+  function attachStoryScene(projection, facts, request) {
     if (!projection || !isObject(projection.story)) return Promise.resolve(projection);
-    projection.story.copy = clone(internal.storyCopy || { professions: {}, commissions: {} });
     return Promise.all([
       ensureLazyModule('storyScenes'),
       ensureLazyModule('storyContinuity'),
@@ -3530,7 +3716,6 @@
       var snapshot = values[3] || {};
       var endingModule = null;
       var storyCopy = internal.storyCopy || { professions: {}, commissions: {} };
-      projection.story.copy = clone(storyCopy);
       (Array.isArray(projection.commissions) ? projection.commissions : []).forEach(function (row) {
         var copy = row && storyCopy.commissions[row.commissionId] ? storyCopy.commissions[row.commissionId] : null;
         if (!copy) return;
@@ -3538,6 +3723,7 @@
         row.storyBrief = copy.brief;
         row.storySuccess = copy.success;
         row.storyJournal = copy.journal;
+        row.storyRepeat = copy.repeat;
         row.title = copy.title;
         row.summary = copy.brief;
       });
@@ -3561,6 +3747,7 @@
         careerId: careerId,
         quests: Array.isArray(snapshot.quests) ? snapshot.quests : [],
         claims: Array.isArray(snapshot.claims) ? snapshot.claims : [],
+        runs: Array.isArray(snapshot.runs) ? snapshot.runs : [],
         wallet: snapshot.wallet || null,
         profile: snapshot.profile || null,
       };
@@ -3608,18 +3795,31 @@
         } catch (err) { chapterPlan = null; }
       }
       var endingRoute = null;
-      if (flags.indexOf('C4.city_power_restored') >= 0) {
+      var previewApproach = null;
+      var activeApproach = null;
+      if (flags.indexOf('C4.city_power_restored') >= 0 && careerId) {
         endingModule = await ensureLazyModule('ending');
-      }
-      if (endingModule && typeof endingModule.endingRoute === 'function' && flags.indexOf('C4.city_power_restored') >= 0) {
-        try {
-          var approach = (projection.story.nextAction && projection.story.nextAction.approach) || null;
-          endingRoute = endingModule.endingRoute(Object.assign({}, snapshotInput, {
-            approach: approach,
-            committedFlags: flags,
-            c4: true,
-          }));
-        } catch (err) { endingRoute = null; }
+        var db = readGlobal('db');
+        if (endingModule && typeof endingModule.endingRoute === 'function' && db && typeof db.listRuns === 'function') {
+          var live = await db.listRuns({ careerId: careerId, mode: 'commission', statuses: ['issued', 'active', 'ready-to-submit'] });
+          if (live && live.ok === true) {
+            var endingRuns = live.runs.filter(function (run) { return /^ending\.(combat|research|rescue)$/.test(run.commissionId); });
+            endingRoute = endingModule.endingRoute(Object.assign({}, snapshotInput, { runs: endingRuns }));
+            if (endingRoute && endingRoute.ok === true && ['active', 'ready-to-submit'].indexOf(endingRoute.state) >= 0) {
+              activeApproach = endingRoute.approach;
+            }
+            if (endingRoute && endingRoute.state === 'choice-required' && request && request.surface === 'port'
+                && endingRoute.legalAlternatives.indexOf('ending.' + request.endingPreview) >= 0) {
+              previewApproach = request.endingPreview;
+            }
+          }
+        }
+        projection.story.endingFlow = {
+          activeApproach: activeApproach,
+          previewApproach: previewApproach,
+          conflict: !!(endingRoute && endingRoute.reason === 'conflicting-runs'),
+          ready: !!(endingRoute && endingRoute.ok === true),
+        };
       }
       var cursorRow = state && isObject(state.narrativeCursor) ? state.narrativeCursor : {};
       var readIds = Array.isArray(cursorRow.storyReadSceneIds) ? cursorRow.storyReadSceneIds.slice() : [];
@@ -3629,68 +3829,33 @@
           'discovery.triggered': !!(state && isObject(state.clues) && Object.keys(state.clues).length),
           'C0.port_seen': !!(state && state.portSeenAt),
           'profession.accepted': accepted.length > 0,
+          selectedApproach: previewApproach,
           committedFlags: flags,
           routes: chapterPlan && chapterPlan.submitConditions && Array.isArray(chapterPlan.submitConditions.routes) ? chapterPlan.submitConditions.routes : [],
         },
         cursor: { sceneId: cursorRow.storySceneId || null, readSceneIds: readIds },
         chapterPlan: chapterPlan,
         endingRoute: endingRoute,
+        sceneId: previewApproach || activeApproach ? 'c5.' + (previewApproach || activeApproach) + '.prelude' : undefined,
+        intent: previewApproach || activeApproach ? 'reread' : undefined,
       });
-      if (scene && scene.sceneId) projection.story.scene = scene;
+      if (scene && scene.sceneId && !scene.fallback) projection.story.scene = scene;
       if (continuityModule && internal.storyContinuityContent) {
-        var acceptedGames = accepted.map(function (professionId) {
-          var game = Array.isArray(careerCatalog().games) ? careerCatalog().games.find(function (candidate) {
-            return candidate && Array.isArray(candidate.professions) && candidate.professions.indexOf(professionId) >= 0;
-          }) : null;
-          return game && game.gameId ? game.gameId : null;
-        }).filter(Boolean);
-        var committed = Object.create(null);
-        (facts.context.clearedCommissions || []).forEach(function (commissionId) { committed[commissionId] = true; });
-        rows = state && isObject(state.professionProgress) ? state.professionProgress : {};
-        Object.keys(rows).forEach(function (professionId) {
-          var game = Array.isArray(careerCatalog().games) ? careerCatalog().games.find(function (candidate) {
-            return candidate && Array.isArray(candidate.professions) && candidate.professions.indexOf(professionId) >= 0;
-          }) : null;
-          var row = isObject(rows[professionId]) ? rows[professionId] : null;
-          if (game && row && row.firstArrivalAt) committed[game.gameId + '.firstArrival'] = true;
-        });
-        var readEchoIds = Array.isArray(cursorRow.storyContinuityReadIds) ? cursorRow.storyContinuityReadIds : [];
-        var crossovers = internal.storyContinuityContent.crossovers.map(function (row) {
-          return continuityModule.resolveCrossover(internal.storyContinuityContent, row.id, { acceptedGameIds: acceptedGames, facts: committed });
-        }).filter(function (row) { return row && readEchoIds.indexOf(row.id) < 0; });
-        projection.story.continuity = crossovers;
-        var last = internal.commissionLastResult || {};
-        var actionStatus = cleanText(projection.story.actionStatus);
-        var activeRuns = facts.context.activeRuns || [];
-        var paused = Object.keys(rows).some(function (professionId) { return isObject(rows[professionId]) && rows[professionId].paused === true; });
-        var conditions = {
-          '已接受但未建 run': accepted.length > 0 && activeRuns.length === 0 && !(facts.context.clearedCommissions || []).length,
-          '已签发/进行中': activeRuns.length > 0 || actionStatus === 'issued' || actionStatus === 'active',
-          '达标未提交': actionStatus === 'ready-to-submit',
-          '已成功': last.ok === true,
-          '已失败/放弃': last.ok === false,
-          '邀请已读未接受': accepted.length === 0 && !!(state && isObject(state.clues) && Object.keys(state.clues).some(function (id) { return state.clues[id] && state.clues[id].openedAt; })),
-          '职业搁置': paused,
-          '目录加载中': !facts.context.bridgeCoreAuthority,
-          '前置尚未达标': actionStatus === 'locked' || last.reason === 'locked',
-          '票据异常': last.reason === 'ticket-mismatch',
-          '结算重复': last.duplicate === true,
-          '终局未成功': !!last.approach && last.ok === false,
-          '迁移旧档': internal.careerMigrationApplied === true,
-          '空经历': !(facts.context.clearedCommissions || []).length && !(projection.story.history || []).length,
-          '空工作': accepted.length > 0 && !paused && !projection.story.nextAction && !(facts.context.availableIds || []).length && actionStatus !== 'locked',
-        };
-        var recoveryPriority = ['目录加载中', '票据异常', '终局未成功', '结算重复', '已成功', '已失败/放弃', '达标未提交', '已签发/进行中', '职业搁置', '前置尚未达标', '邀请已读未接受', '已接受但未建 run', '迁移旧档', '空经历', '空工作'];
-        projection.story.recoveryStates = recoveryPriority.map(function (key) {
-          return conditions[key] ? continuityModule.resolveState(internal.storyContinuityContent, key) : null;
-        }).filter(Boolean);
-        projection.story.recovery = projection.story.recoveryStates[0] || null;
+        await attachContinuity(projection, continuityModule, snapshotInput, request, rows, accepted, cursorRow);
+        attachStoryRecovery(projection, continuityModule, state, facts, snapshotInput, request, chapterPlan);
       }
       return projection;
     }).catch(function (err) {
       warnOnce('story-scene', err);
       return projection;
     });
+  }
+
+  function storyAssetUrl(asset) {
+    var file = typeof asset && typeof asset.file === 'string' ? asset.file : '';
+    if (!/^assets\/[a-z0-9-]+\.svg$/.test(file)) return '';
+    if (/^https?:\/\//i.test(internal.careerDir)) return internal.careerDir.replace(/\/?$/, '/') + 'art/' + file;
+    return (internal.base || './').replace(/\/?$/, '/') + 'career/art/' + file;
   }
 
   /** 只读投影；模块不可用时返回 null，不编造投影、不创建身份。 */
@@ -3716,9 +3881,23 @@
         return storyState.then(function (snapshot) {
           var projection = view.projectCareerView({ state: snapshot, catalog: careerCatalog(), context: facts.context });
           if (!projection) return null;
+          /* 美术映射留在 bridge：UI 只消费已授权职业的公开图标 URL，不扫描完整目录。 */
+          var catalogGames = careerCatalog().games || [];
+          (Array.isArray(projection.professions) ? projection.professions : []).forEach(function (profession) {
+            var game = catalogGames.find(function (entry) {
+              return entry && Array.isArray(entry.professions) && entry.professions.indexOf(profession.professionId) >= 0;
+            });
+            var asset = (Array.isArray(internal.storyAssetManifest) ? internal.storyAssetManifest : []).find(function (entry) {
+              return entry && entry.kind === 'profession-icon' && entry.gameId === game?.gameId;
+            });
+            profession.storyIconSrc = storyAssetUrl(asset);
+          });
           /* 可接/可见集合只认核心裁决，投影模块不得凭空扩大。 */
           if (facts.listing && facts.listing.ok && Array.isArray(facts.listing.commissions)) {
             projection.commissions = clone(facts.listing.commissions);
+          }
+          if (surface === 'port' || surface === 'work') {
+            projection.catalogUnavailable = !internal.commissionConfigured;
           }
           /* 首次到港未被真实接单消费前，只有港口面带恢复所需的线索引用。 */
           var pending = surface === 'port' ? pendingFirstArrival() : null;
@@ -3731,7 +3910,7 @@
               resolver: resolverModule,
             }).then(function (withAction) {
               return attachWorldNarrative(withAction, surface, facts).then(function (withWorld) {
-                return attachStoryScene(withWorld, facts);
+                return attachStoryScene(withWorld, facts, context);
               });
             });
           });
@@ -4208,7 +4387,10 @@
           if (internal.rendered[clue.clueId]) return { rendered: false, reason: 'duplicate' };
           internal.rendered[clue.clueId] = true;
           var options = {
-            clue: clone(clue),
+            clue: Object.assign({}, clone(clue), (function () {
+              var copy = internal.storyCopy && internal.storyCopy.professions[clue.gameId];
+              return copy && copy.clue ? { ambientText: copy.clue, ambientLabel: copy.roleLabel || clue.ambientLabel } : {};
+            })()),
             onOpen: function () {
               try {
                 api.openClue(clue.clueId);
@@ -4977,9 +5159,14 @@
       storyContinuity: readGlobal('storyContinuity') || null,
       storyCopy: internal.storyCopy || null,
       storyAssets: internal.storyAssetManifest || null,
-      markStoryRead: markStoryRead,
+      base: internal.base,
+      careerDir: internal.careerDir,
+      markStoryRead: storyReadAtGeneration(),
+      rereadCareerRecords: rereadCareerRecords,
+      openCommittedReceipt: openCommittedReceipt,
       errorCodes: readGlobal('errorCodes') || null,
       loaderGate: readGlobal('loaderGate') || null,
+      retryCareerCatalog: retryCareerCatalog,
       migration: readGlobal('migration') || null,
       onCareerDataChanged: onCareerDataChanged,
       invalidateCareerData: invalidateCareerData,
@@ -5177,12 +5364,17 @@
             careerIdValue ? safeCall(function () { return db.readQuestState(careerIdValue); }) : Promise.resolve(null),
             careerIdValue ? safeCall(function () { return db.readWallet(careerIdValue); }) : Promise.resolve(null),
             careerIdValue ? safeCall(function () { return db.getEquipment(careerIdValue); }) : Promise.resolve(null),
+            careerIdValue && typeof db.listRuns === 'function' ? safeCall(function () {
+              return db.listRuns({ careerId: careerIdValue, mode: 'commission', statuses: ['issued', 'active', 'ready-to-submit', 'claimed', 'failed', 'abandoned'] });
+            }) : Promise.resolve(null),
           ]);
         })
         .then(function (values) {
         var questState = values[0];
         var wallet = values[1];
         var equipment = values[2];
+        var endingRuns = values[3] && values[3].ok === true && Array.isArray(values[3].runs)
+          ? values[3].runs.filter(function (run) { return /^ending\.(combat|research|rescue)$/.test(run.commissionId) && ['issued', 'active', 'ready-to-submit'].indexOf(run.status) >= 0; }) : [];
         return {
           careerId: careerIdValue,
           quests: questState && Array.isArray(questState.quests) ? questState.quests : [],
@@ -5190,6 +5382,8 @@
           profile: null,
           wallet: wallet && wallet.ok ? { credits: wallet.credits, items: wallet.items || {} } : null,
           equipment: equipment && equipment.ok ? equipment.equipment || {} : null,
+          endingRuns: endingRuns,
+          runs: values[3] && values[3].ok === true && Array.isArray(values[3].runs) ? values[3].runs : [],
         };
       });
     }
@@ -5431,6 +5625,8 @@
             warnOnce('open-career-ui', err);
             return uiUnavailable('ui-error');
           }
+          if (returned && returned.ok === false) return returned;
+          if (name === 'town' && !internal.commissionConfigured) return { ok: false, reason: 'catalog-unavailable' };
           return { ok: true };
         },
         uiUnavailable('ui-unavailable')
@@ -5474,7 +5670,38 @@
   }
 
   function openReceipt(input) {
-    return openCareerUi('receipt', input);
+    return input && input.runId ? openCommittedReceipt(input.runId) : openCareerUi('receipt', input);
+  }
+
+  async function openCommittedReceipt(runId) {
+    var db = readGlobal('db');
+    if (!db || typeof db.getClaim !== 'function' || internal.careerArchived) return { ok: false, reason: 'receipt-unavailable' };
+    var snapshot = await loadStorySnapshot({ repair: false });
+    var claim = await db.getClaim(runId);
+    var receipt = claim && (claim.receipt || claim);
+    if (!receipt || !snapshot.careerId || (claim.careerId || receipt.careerId) !== snapshot.careerId) {
+      return { ok: false, reason: 'receipt-unavailable' };
+    }
+    await renderCommissionReceipt({ ok: true, receipt: receipt });
+    return { ok: true };
+  }
+
+  async function rereadCareerRecords() {
+    await loadDiscoveryStateFromDb();
+    if (!internal.dbUsable || !internal.stateLoadedFromDb) return { ok: false, reason: 'storage-failed' };
+    internal.rejectedCommissionTicket = false;
+    invalidateWorldNarrativeFacts();
+    return { ok: true };
+  }
+
+  async function retryCareerRun(run) {
+    if (!run || typeof run.commissionId !== 'string') return { ok: false, reason: 'no-run' };
+    if (/^ending\.(combat|research|rescue)$/.test(run.commissionId)) return startEnding(run.commissionId.split('.')[1]);
+    var commission = commissionForUi();
+    if (!commission || typeof commission.start !== 'function') return { ok: false, reason: 'catalog-unavailable' };
+    var result = await commission.start({ careerId: run.careerId, commissionId: run.commissionId, ensure: false, surface: 'work' });
+    if (result && result.ok === true && result.url && WINDOW.location) WINDOW.location.assign(result.url);
+    return result;
   }
 
   function openMarket(input) {
@@ -6304,12 +6531,11 @@
     };
     /* 0.24.6 恢复稳定门面：只暴露只读状态/纯迁移，不替代 DB 事务。 */
     api.retryCareerUi = function (name) {
-      var loader = readGlobal('loaderGate');
-      if (!loader || typeof loader.retry !== 'function') return Promise.resolve({ ok: false, reason: 'loader-unavailable' });
-      var retried = loader.retry('career-ui:' + name, Date.now());
       var last = internal.lastCareerUi && internal.lastCareerUi.name === name ? internal.lastCareerUi : { name: name, extra: {} };
-      return Promise.resolve(openCareerUi(last.name, last.extra)).then(function (result) {
-        return { ok: !!(result && result.ok !== false), gate: retried, result: result };
+      return retryCareerCatalog().then(function () {
+        return openCareerUi(last.name, last.extra);
+      }).then(function (result) {
+        return { ok: !!(result && result.ok === true), gate: api.loaderStatus(name), result: result };
       });
     };
     api.loaderStatus = function (name) {
@@ -6324,9 +6550,7 @@
     api.applyCareerMigration = function (snapshot, plan) {
       var mod = readGlobal('migration');
       if (!mod || typeof mod.apply !== 'function') return snapshot;
-      var applied = mod.apply(snapshot, plan);
-      if (plan && Array.isArray(plan.writes) && plan.writes.length) internal.careerMigrationApplied = true;
-      return applied;
+      return mod.apply(snapshot, plan);
     };
     api.commissionRun = null;
     api.items = null;

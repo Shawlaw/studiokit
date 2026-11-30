@@ -1795,6 +1795,7 @@
         return failure(REASONS.runCreateFailed, { error: errorText(err) });
       }
       if (!created || !created.ok) {
+        if (isEnding && created && ['occupied', 'already-resolved'].indexOf(created.reason) >= 0) return created;
         var createReason = created && created.reason === 'conflict' ? REASONS.runConflict : REASONS.runCreateFailed;
         return failure(createReason, { error: (created && (created.error || created.reason)) || null });
       }
