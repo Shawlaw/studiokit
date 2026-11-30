@@ -1576,6 +1576,8 @@
       parent.appendChild(control);
       return control;
     };
+    /* 多条 live 终局（旧档）时，出路由港口顶部的冲突节点承担；三选一预览在此状态下没有可执行的后续，不渲染。 */
+    if (ending.conflict) return null;
     if (scene.actionKind === 'view-ending-choice' || scene.actionKind === 'ending-result') {
       const progress = scene.actionKind === 'view-ending-choice';
       button(wrap, cleanText(scene.actionLabel) || '继续阅读', progress ? 'port-view-ending-choice' : 'port-view-epilogue', async () => {

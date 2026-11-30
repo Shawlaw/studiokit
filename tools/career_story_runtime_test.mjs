@@ -289,7 +289,12 @@ try {
   await showTown(peer);
   await waitForNode(peer, `${panel} [data-ending-conflict="true"] [id="port-resume-ending-combat"]`);
   assert.equal(await peer.evaluate(`document.querySelectorAll(${Q(panel + ' [data-ending-conflict] [id^="port-resume-ending-"]')}).length`), 2);
-  record('legacy save with two live ending runs offers an explicit way forward in the port', true);
+  /* 玩家要据此做不可逆的选择：两个按钮必须各自带路线标题、互相可分辨，不能回落到同一个兜底文案。 */
+  const conflictLabels = await peer.evaluate(`[...document.querySelectorAll(${Q(panel + ' [data-ending-conflict] [id^="port-resume-ending-"]')})].map((node) => [node.id, node.innerText.trim()])`);
+  assert.equal(new Set(conflictLabels.map(([, label]) => label)).size, 2, Q(conflictLabels));
+  for (const [, label] of conflictLabels) assert.match(label, /^继续「.+」$/, Q(conflictLabels));
+  assert.equal(await peer.evaluate(`!!document.querySelector(${Q(panel + ' [id^="port-preview-ending-"]')})`), false);
+  record('legacy save with two live ending runs offers a labelled way forward in the port', true);
   await page.evaluate('ArcadeCareer.openCampaign()');
   await waitForNode(page, '[data-career-panel="world-state"] [data-ending-conflict="true"] [data-ending-resume="combat"]');
   assert.equal(await page.evaluate(`document.querySelectorAll('[data-career-panel="world-state"] [data-ending-resume]').length`), 2);

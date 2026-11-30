@@ -3821,8 +3821,8 @@
              把在途路线连同公开标题投影给 UI，让玩家显式选一条继续。 */
           var titleByApproach = {};
           try {
-            var optionView = endingModule && typeof endingModule.endingOptions === 'function'
-              ? endingModule.endingOptions(snapshotInput) : null;
+            var optionView = endingModule && typeof endingModule.listEndings === 'function'
+              ? endingModule.listEndings() : null;
             (optionView && Array.isArray(optionView.endings) ? optionView.endings : []).forEach(function (row) {
               if (isObject(row) && typeof row.approach === 'string') titleByApproach[row.approach] = row.title || null;
             });
