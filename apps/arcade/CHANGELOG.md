@@ -1,24 +1,25 @@
 # Arcade Changelog
 
-## 0.25.0 — 2026-11-30（本地发布候选，未发布）
+## 0.25.0 — 2026-11-30（已双端发布）
 
-- 接入正式主线剧本、16 套职业引入、96 份委托展示文案、条件化回响与 28 个本地 SVG；真实目标/奖励/前置/存档 ID 零改动。full flow 658/658、crossover 239/239、PWA 18/18。
-- 版本链 0.25.0 / SW `studiokit-arcade-0.25.0-v1`；无存储 key / Schema / 玩法数值变化。设计与验证见 `DESIGN-0.25.0.md`、`INTEGRATION-0.25.0.md`。
+- 接入正式主线剧本、16 套职业引入、96 份委托展示文案、条件化回响与 28 个本地 SVG；真实目标/奖励/前置/存档 ID 零改动。full flow 660/660、96 E2E 3792/3792、PWA 18/18、mobile 336/336、smoke 120/120。
+- 发版前独立复审复现并修复：旧档多条 live 终局 run 无出路（`career-db.resolveEndingConflict()`，港口与章节面板选一条继续、其余放弃）、短视口「返回三种方案」丢失三选一、工作面回响需真实签发 run、跨标签双终局互斥、首页终局 URL 404。
+- 版本链 0.25.0 / SW `studiokit-arcade-0.25.0-v1`；无存储 key / Schema / 玩法数值变化。发布：main `df80409`，Actions `46364823488` 五项全绿，verify_deploy 113/113，双端 Chromium 22/22；候选 `8aec426` release 76/76（not full）。首次推送因 CI 上 `career_story_copy_a` 依赖仓库外原稿而失败、未部署，改为冻结源哈希后重推成功。full profile / 真机 / 真人未验证。设计与验证见 `DESIGN-0.25.0.md`、`INTEGRATION-0.25.0.md`。
 
-## 0.24.6 — 2026-11-30（本地发布候选，未发布）
+## 0.24.6 — 2026-11-30（已随 0.25.0 双端发布）
 
 - 纯加载门、旧档迁移计划与结构化错误文案；恢复矩阵 276/276（4 项由既有专项覆盖），full flow 658/658。
-- 版本链 0.24.6 / SW `studiokit-arcade-0.24.6-v1`；无存储 key / Schema / 玩法数值变化。设计与验证见 `DESIGN-0.24.6.md`、`INTEGRATION-0.24.6.md`。
+- 版本链 0.24.6 / SW `studiokit-arcade-0.24.6-v1`；无存储 key / Schema / 玩法数值变化。未单独跑 release/full profile。设计与验证见 `DESIGN-0.24.6.md`、`INTEGRATION-0.24.6.md`。
 
-## 0.24.5 — 2026-11-30（本地发布候选，未发布）
+## 0.24.5 — 2026-11-30（已随 0.25.0 双端发布）
 
 - 主线行动判别联合、真实章节规划、三终局路线与公开起源披露 gate；修复世界工作首单未消费按职业首到港的问题。
-- 版本链 0.24.5 / SW `studiokit-arcade-0.24.5-v1`；无存储 key / Schema / 玩法数值变化。设计与验证见 `DESIGN-0.24.5.md`、`INTEGRATION-0.24.5.md`。
+- 版本链 0.24.5 / SW `studiokit-arcade-0.24.5-v1`；无存储 key / Schema / 玩法数值变化。未单独跑 release/full profile。设计与验证见 `DESIGN-0.24.5.md`、`INTEGRATION-0.24.5.md`。
 
-## 0.24.4 — 2026-11-29（本地发布候选，未发布）
+## 0.24.4 — 2026-11-29（已随 0.25.0 于 2026-11-30 双端发布）
 
 - 统一行动意图与只读 resolver；后接受职业拥有独立首次到港，邀请拒绝/关闭恢复原上下文。
-- 版本链 0.24.4 / SW `studiokit-arcade-0.24.4-v1`；无存储 key / Schema / 玩法数值变化。设计与验证见 `DESIGN-0.24.4.md`、`INTEGRATION-0.24.4.md`。
+- 版本链 0.24.4 / SW `studiokit-arcade-0.24.4-v1`；无存储 key / Schema / 玩法数值变化。未单独跑 release/full。设计与验证见 `DESIGN-0.24.4.md`、`INTEGRATION-0.24.4.md`。
 
 ## 0.24.3 — 2026-11-29（已双端发布）
 

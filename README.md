@@ -32,7 +32,7 @@
 
 ## 工具一览
 
-以下三个工具的注册表状态为 `available`；Rounded Image 仅为规划项，**尚未实现**。Arcade 当前版本为 **0.25.0**（本地发布候选，未发布；SW `studiokit-arcade-0.25.0-v1`）。线上最近发布仍为 0.24.3。0.25.0 接入正式主线剧本、16 套职业引入、96 份委托展示文案、条件化回响与本地 SVG；设计见 [`DESIGN-0.25.0.md`](apps/arcade/DESIGN-0.25.0.md)，验证见 [`INTEGRATION-0.25.0.md`](docs/arcade-life/INTEGRATION-0.25.0.md)。
+以下三个工具的注册表状态为 `available`；Rounded Image 仅为规划项，**尚未实现**。Arcade 当前版本为 **0.25.0**（2026-11-30 已双端发布；SW `studiokit-arcade-0.25.0-v1`），上一版 0.24.3。0.25.0 接入正式主线剧本、16 套职业引入、96 份委托展示文案、条件化回响与本地 SVG，并一并带出 0.24.4–0.24.6；设计见 [`DESIGN-0.25.0.md`](apps/arcade/DESIGN-0.25.0.md)，验证与发布证据见 [`INTEGRATION-0.25.0.md`](docs/arcade-life/INTEGRATION-0.25.0.md)。
 
 | 工具 | 版本 | 状态 | 入口 | 一句话说明 |
 | --- | --- | --- | --- | --- |

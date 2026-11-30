@@ -373,6 +373,15 @@ Owner 在 iPhone 主屏 PWA（Cloudflare Pages）复测 0.13.2：星海/2048/俄
 - [x] 双端发布：提交 `b3a8c7e`；Actions run `45007754972` 四 job 全绿；`tools/verify_deploy.py` **41/41** 双端一致；线上实测 CF 无后缀 URL `currentGame=block-drop`、游玩 1.6s 记到 1606ms，诊断页 iframe「计时正常」
 - [ ] 真机复验：iOS 主屏 PWA 更新后「计时自检」应显示计时正常，累计/积分记录时长不再为 0（UNVERIFIED）
 
+## Arcade 0.25.0 发布批次（2026-11-30，已双端发布；一并带出 0.24.4–0.24.6）
+
+- [x] 接入正式主线剧本、16 套职业引入、96 份委托展示文案、条件化回响与 28 个本地 SVG；真实目标 / 奖励 / 前置 / 存档 ID 零改动。
+- [x] 发版前独立复审（只读）复现并修复：旧档多条 live 终局 run 无出路（B1）、短视口「返回三种方案」丢失三选一（M1）、修复引入的冲突按钮无标题（N1）；复审最终 RELEASE_OK。
+- [x] 候选 `8aec426` release 76/76（not full）：96 E2E 3792/3792、full flow 660/660、mobile 336/336、smoke 120/120、PWA 18/18、story runtime 13/13、DB 46/46。
+- [x] Owner 明确授权 `PUBLISH_TO_MAIN`；main `df80409`（自 `a67eed9` fast-forward 46 提交 / 112 文件）；Actions `46364823488` 五项全绿；`verify_deploy.py` 113/113；双端 Chromium 22/22。
+- [x] 首次推送 `689d12e` 因 CI 上 `career_story_copy_a` 依赖仓库外原稿而失败、未部署；改为由原稿计算的冻结 SHA-256 后重推成功，并在隔离 worktree 以完整 static profile 复现验证。
+- [ ] full profile / 真机 / 真人试玩：UNVERIFIED。
+
 ## Arcade 0.24.3 发布批次（2026-11-29，已双端发布）
 
 - [x] 修复层塔生涯首单与关页后续单、首页续读 / 生涯双入口。
@@ -430,9 +439,9 @@ Owner 在 iPhone 主屏 PWA（Cloudflare Pages）复测 0.13.2：星海/2048/俄
 
 ## Now
 
-当前已发布版本：Arcade 0.24.3 / SW `studiokit-arcade-0.24.3-v1`（2026-11-29 双端发布，main `96feb10`，Actions `46251386590`，双端 113/113 一致；见 `docs/arcade-life/INTEGRATION-0.24.3.md`）。
+当前已发布版本：Arcade 0.25.0 / SW `studiokit-arcade-0.25.0-v1`（2026-11-30 双端发布，main `df80409`，Actions `46364823488`，双端 113/113 一致；一并带出 0.24.4–0.24.6；见 `docs/arcade-life/INTEGRATION-0.25.0.md`）。
 
-1. **Arcade 0.24.3 发布收尾**：release 53/53（not full）、独立复审 APPROVE、fast-forward 推送与双端部署验证已完成；full / 真机 / 真人仍 UNVERIFIED。
+1. **Arcade 0.25.0 发布收尾**：release 76/76（not full）、独立复审 RELEASE_OK、fast-forward 推送与双端部署验证已完成；full / 真机 / 真人仍 UNVERIFIED。
 2. **Arcade 0.24.2 发布收尾**：release 51/51、fast-forward 推送与双端部署验证已完成；full / 真机 / 真人仍 UNVERIFIED。
 2. **Arcade 0.24.0 真机 / 真人 / full 收尾**（已双端发布）：复查修正后 release 51/51、真实流程 645/645；full / 真机 / 真人仍 UNVERIFIED，不写 ALL GATES PASSED。
 2. **Arcade 0.23.0 真机 / full 收尾**（本地发布准备，未发布）：复查修正后候选 `01219c2` release 47/47 `release passed (not full)`；full / 真机 / 真人仍 UNVERIFIED。

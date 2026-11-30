@@ -6,16 +6,16 @@
       "id": "T163",
       "title": "Arcade 0.25.0 正式叙事与美术运行时接入",
       "kind": "agent",
-      "status": "GATE_PASSED",
+      "status": "DONE",
       "dependsOn": ["T162"],
-      "ownerAuthorizationRequired": false,
+      "ownerAuthorizationRequired": true,
       "acceptance": [
         "D00 16 origins/96 commissions/28 SVGs 映射通过，真实目标奖励前置不变",
         "C0–C5/三终局/尾声、16 引入、96 文案、E01–E16 与 15 状态接入",
         "UI/资产 scoped、移动端可展开、离线一致，无未接受职业泄漏",
-        "独立 Reviewer APPROVE，未 push/发布"
+        "独立 Reviewer APPROVE 后，经 Owner 明确授权 PUBLISH_TO_MAIN 双端发布并逐文件校验"
       ],
-      "evidence": "候选 8aec426；aggregate static PASS、story runtime 13/13（含 320px 终局布局、短视口返回、双 live 旧档选路）、DB 46/46（含 B31）、profession DB 37/37、continuity 9/9、scenes 30/30、components 282/282、full flow 660/660、96 E2E 3792/3792、mobile 336/336、smoke 120/120、voluntary 46/46。L3 release 76/76 PASS（release passed (not full)，3281.85s）；独立复审 RELEASE_OK（仅覆盖其审过的范围）。旧候选 1415a56 / db21aee 的证据不适用于当前候选；full/真机 UNVERIFIED，未 push/发布。见 docs/arcade-life/INTEGRATION-0.25.0.md。"
+      "evidence": "Owner 在独立复审 RELEASE_OK 后明确授权 PUBLISH_TO_MAIN。发布提交 df80409（自 a67eed9 fast-forward 46 提交 / 112 文件，带出 0.24.4–0.24.6）；Actions 46364823488 五个作业全绿；verify_deploy 113/113；双端 Chromium 22/22（0.25.0、16 卡、零溢出、零 console error、叙事资源在线）。候选 8aec426 release 76/76 PASS（not full，3281.85s）；发版前复审复现并修复 B1（旧档双 live 终局无出路）与 M1（短视口返回丢失三选一）。首次推送 689d12e 因 CI 上 career_story_copy_a 依赖仓库外原稿而失败、未部署，改为冻结源哈希后重推成功。full/真机/真人 UNVERIFIED。见 docs/arcade-life/INTEGRATION-0.25.0.md。"
     },
     {
       "id": "T162",

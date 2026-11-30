@@ -2,7 +2,7 @@
 
 - 版本：0.25.0 / SW `studiokit-arcade-0.25.0-v1`
 - 基线：0.24.6 任务状态提交 `6f83b8b`（0.24.6 候选为 `3098af0`）
-- 状态：本地发布候选，未 push、未发布、无 `PUBLISH_TO_MAIN`
+- 状态：2026-11-30 已双端发布（main `df80409`，Actions `46364823488`，Owner 在独立复审 RELEASE_OK 后授权 `PUBLISH_TO_MAIN`）；full profile / 真机 / 真人 UNVERIFIED
 - 验证：[`INTEGRATION-0.25.0.md`](../../docs/arcade-life/INTEGRATION-0.25.0.md)
 
 ## 1. 范围

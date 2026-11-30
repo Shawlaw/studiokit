@@ -4,21 +4,22 @@ StudioKit 门户本身没有独立的 semver；以下按仓库里程碑与工具
 
 > 说明：Arcade `0.11.2`–`0.14.0` 的条目于 2026-11-22 依据 [`apps/arcade/CHANGELOG.md`](apps/arcade/CHANGELOG.md) 补齐（本文件当时落后于工具版本），逐条数值与证据以工具 CHANGELOG 与对应 `DESIGN-*.md` 为准。
 
-## Arcade 0.25.0 — 2026-11-30（本地发布候选，未发布）
+## Arcade 0.25.0 — 2026-11-30（已双端发布）
 
-- 正式叙事与美术运行时接入；full flow 658/658、crossover 239/239、PWA 18/18。release/full profile 与真机未验证，未 push/发布。详见 `docs/arcade-life/INTEGRATION-0.25.0.md`。
+- 正式叙事与美术运行时接入；一并带出 0.24.4 / 0.24.5 / 0.24.6。发版前独立复审复现并修复：旧档多条 live 终局 run 无出路（`resolveEndingConflict`）、短视口「返回三种方案」丢失三选一、工作面回响需真实签发 run、跨标签双终局互斥、首页终局 URL 404。
+- 发布：Owner 明确授权 `PUBLISH_TO_MAIN`；main `df80409`（自 `a67eed9` fast-forward 46 提交 / 112 文件）；Actions `46364823488` 五项全绿；`verify_deploy.py` 113/113；双端 Chromium 22/22。候选 `8aec426` release 76/76（not full）；full profile 与真机未验证。首次推送因 CI 上 `career_story_copy_a` 依赖仓库外原稿而失败、未部署，改为冻结源哈希后重推成功。详见 `docs/arcade-life/INTEGRATION-0.25.0.md`。
 
-## Arcade 0.24.6 — 2026-11-30（本地发布候选，未发布）
+## Arcade 0.24.6 — 2026-11-30（已随 0.25.0 双端发布）
 
-- 恢复稳定性：加载门/迁移/错误码纯模块；full flow 658/658、crossover 239/239。release/full profile 与真机未验证，未 push/发布。详见 `docs/arcade-life/INTEGRATION-0.24.6.md`。
+- 恢复稳定性：加载门/迁移/错误码纯模块；full flow 658/658、crossover 239/239。未单独跑 release/full profile，真机未验证。详见 `docs/arcade-life/INTEGRATION-0.24.6.md`。
 
-## Arcade 0.24.5 — 2026-11-30（本地发布候选，未发布）
+## Arcade 0.24.5 — 2026-11-30（已随 0.25.0 双端发布）
 
-- 主线行动判别联合、章节规划、终局路线与起源披露收口；full career flow 658/658、crossover 239/239；release/full profile 与真机未验证，未 push/发布。详见 `docs/arcade-life/INTEGRATION-0.24.5.md`。
+- 主线行动判别联合、章节规划、终局路线与起源披露收口；full career flow 658/658、crossover 239/239。未单独跑 release/full profile，真机未验证。详见 `docs/arcade-life/INTEGRATION-0.24.5.md`。
 
-## Arcade 0.24.4 — 2026-11-29（本地发布候选，未发布）
+## Arcade 0.24.4 — 2026-11-29（已随 0.25.0 于 2026-11-30 双端发布）
 
-- 跨职业入口闭环：统一行动意图/resolver、按职业首次引入、邀请返回上下文；release/full 与真机未验证，未 push/发布。详见 `docs/arcade-life/INTEGRATION-0.24.4.md`。
+- 跨职业入口闭环：统一行动意图/resolver、按职业首次引入、邀请返回上下文。未单独跑 release/full，真机未验证。详见 `docs/arcade-life/INTEGRATION-0.24.4.md`。
 
 ## Arcade 0.24.3 — 2026-11-29（已双端发布）
 

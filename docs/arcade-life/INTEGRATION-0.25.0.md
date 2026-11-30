@@ -3,7 +3,12 @@
 - 版本链：0.25.0 / SW `studiokit-arcade-0.25.0-v1`
 - 基线：0.24.6 任务状态提交 `6f83b8b`（0.24.6 候选为 `3098af0`）；集成分支 `feat/arcade-0.25.0`
 - 设计 / 回滚：[`DESIGN-0.25.0.md`](../../apps/arcade/DESIGN-0.25.0.md)
-- 状态：RELEASE_PASSED / GATE_PASSED / RELEASE_READY（候选 `8aec426`，`release passed (not full)`，独立复审 RELEASE_OK）；未 push、未发布，`PUBLISH_TO_MAIN` 未授权
+- 状态：2026-11-30 已双端发布
+- 授权依据：Owner 发版前要求独立复审，复审 RELEASE_OK 后明确选择「授权发版」（`OWNER_AUTHORIZATION: PUBLISH_TO_MAIN`）；任务记录 T163
+- 发布提交：`df80409`（main，自 `a67eed9` fast-forward 46 个提交、112 个文件，一并带出 0.24.4 / 0.24.5 / 0.24.6）
+- [Actions `46364823488`](https://github.com/Shawlaw/studiokit/actions/runs/46364823488)：Validate and build、Arcade static gates、Deploy GitHub Pages、Deploy Cloudflare Pages、Verify both deployments 全部成功
+- 本地 `verify_deploy.py`：**113/113** 文件在 GitHub Pages 与 Cloudflare Pages 逐字节一致；Arcade 0.25.0（engine / sw / registry）、Badge 2.2.1、Venue 0.2.0
+- 双端 Chromium 实测 22/22：中心页 0.25.0、16 张卡、390px 零溢出、零 console error；28 项美术清单、叙事文案分片、含 `trigger`/`requiredFacts` 的回响内容与场景 SVG 在线可取；游戏页 career bridge 在项目子路径与根路径下均可用、零加载错误
 
 ## 1. D00 映射冻结
 
@@ -72,6 +77,14 @@ Owner 要求继续复查并修复后，独立探针复现并修复以下问题�
 ## 4. 未运行 / 未验证
 
 - L3 release profile：PASS，76/76，`release passed (not full)`（候选 `8aec426`，3281.85s）
-- full profile / 真机 / 真人试玩：UNVERIFIED。未 push、未 tag、未部署、未改变仓库可见性。
+- full profile / 真机 / 真人试玩：UNVERIFIED。未打 tag、未改变仓库可见性。
 - 独立 reviewer 遗留的非阻塞项：冲突状态下港口 `c4.light` 场景不再出现「继续阅读」，只能走顶部冲突出口（预期行为）；港口标签带「星塔回响·」前缀而章节面板为短标题，两处措辞不完全一致。
 - 旧 `career_world_state_test.mjs` 的信箱入口断言在 `95c95f8` 基线同样失败，未纳入 release profile，未冒充本轮通过。
+
+## 5. 发布过程记录
+
+- 第一次推送 `689d12e`（仅比 `8aec426` 多一个文档提交）触发 [Actions `46364071330`](https://github.com/Shawlaw/studiokit/actions/runs/46364071330)：`Validate and build` 成功，但 `Arcade static gates` 失败，三个部署作业被跳过——**线上未发生任何变更**。
+- 根因：本轮把 `career_story_copy_a` 登记进 static profile，而该门禁硬依赖仓库外的作者原稿（`../Arcade-Career-Next/story`），在 CI 上必然「缺少文件」。本地通过只因本机存在原稿；同一范围内的 `career_story_copy_b` 早已采用「由原稿计算冻结 SHA-256」的设计，因此不受影响。
+- 修复 `df80409`（仅改该测试文件）：改为与 copy_b 相同的双模式——冻结哈希由作者原稿计算（两个源文件哈希与 copy_b 已冻结值一致），CI 上以冻结源记录哈希校验每条导入记录并如实报告 `directCompares=0`；源可用时再做逐字段直比；显式指定却缺失的源目录以退出码 2 失败。隔离 worktree 中完整 static profile 64/64 且日志无本机路径；篡改单个字段后两种模式均失败。
+- 该修复未触及 `apps/` 与 `shared/`（与通过 76/76 的 `8aec426` 字节一致），Chrome 门禁未重跑；static profile 在本仓库与隔离 worktree 各重跑一次通过。
+- 第二次推送 `df80409` 触发 Actions `46364823488` 五项全绿，随后完成上述 `verify_deploy.py` 与双端 Chromium 实测。
