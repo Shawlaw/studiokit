@@ -53,8 +53,9 @@ async function finishClassic(cdp, gameId, label, earn) {
   await prepare(cdp, gameId);
   const before = await cdp.evaluate(`(async () => { ${earn}; return window.__arcadeTest.joyInfo ? window.__arcadeTest.joyInfo() : window.__arcadeTest.info(); })()`);
   await cdp.waitFor(`${scoreExpr[gameId]} > 0`);
-  const score = await cdp.evaluate(scoreExpr[gameId]);
   await cdp.click('[data-pause]');
+  await cdp.waitFor(`document.querySelector('[data-overlay]') && !document.querySelector('[data-overlay]').hidden`);
+  const score = await cdp.evaluate(scoreExpr[gameId]);
   const exit = await cdp.text('[data-ov-btn2]');
   record(`${label} 暂停页提供主动收工`, /结束本局并记录|返航结算/.test(exit || ''), exit);
   await layout(cdp, label);

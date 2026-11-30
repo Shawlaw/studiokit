@@ -3,7 +3,7 @@
 - 版本链：0.25.0 / SW `studiokit-arcade-0.25.0-v1`
 - 基线：0.24.6 任务状态提交 `6f83b8b`（0.24.6 候选为 `3098af0`）；集成分支 `feat/arcade-0.25.0`
 - 设计 / 回滚：[`DESIGN-0.25.0.md`](../../apps/arcade/DESIGN-0.25.0.md)
-- 状态：REVIEW_FIXES / RELEASE_NOT_RUN；`1415a56` 的旧 APPROVE 不适用于本轮未提交修复；未 push、未发布，`PUBLISH_TO_MAIN` 未授权
+- 状态：APPROVE_PENDING_RELEASE / 候选 `f0965eb`；旧 `1415a56` APPROVE 不适用于本轮修复；未 push、未发布，`PUBLISH_TO_MAIN` 未授权
 
 ## 1. D00 映射冻结
 
@@ -66,7 +66,7 @@ Owner 要求继续复查并修复后，独立探针复现并修复以下问题�
 - 28 个 SVG 全部接入：9 个场景、3 个人物肖像、16 个职业图标；URL 保持项目相对。
 - 正式门禁注册表补入 0.24.4–0.25.0 新增 action/story/loader/migration/recovery/profession-state 测试，以及 `career_db`、跨职业到港、同路线互斥和真实 story runtime Chrome 门禁。
 
-当前已执行：aggregate static PASS（0 failed）、story runtime 8/8、DB 45/45、profession DB 37/37、continuity 9/9、scenes 30/30、ending reducer 35/35、components 282/282、style 15/15。L3 release profile 与独立复审尚未完成；旧 `career_world_state_test.mjs` 的信箱入口断言在 `95c95f8` 基线同样失败，未冒充本轮通过。
+当前已执行：aggregate static PASS（0 failed）、story runtime 9/9（含真实 issued run 前后 E02 门禁）、DB 45/45、profession DB 37/37、continuity 9/9、scenes 30/30、ending reducer 35/35、components 282/282、style 15/15。独立复审先给出 1 个发布阻断：`commission-start` 回响曾仅凭可接委托出现。修复为只接受 `snapshot.runs` 中 issued/active/ready-to-submit 的真实委托触发，并在 runtime 门禁新增 before/after 断言；复审确认阻断关闭。L3 release profile 正在对候选 `f0965eb` 执行；旧 `career_world_state_test.mjs` 的信箱入口断言在 `95c95f8` 基线同样失败，未冒充本轮通过。
 
 ## 4. 未运行 / 未验证
 

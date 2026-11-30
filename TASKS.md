@@ -4,7 +4,7 @@
 
 | ID | 类型 | 任务 | 状态 | 依赖 | 备注 |
 |---|---|---|---|---|---|
-| T163 | agent | Arcade 0.25.0 正式叙事与美术运行时接入 | REVIEW_FIXES | T162 | 发版前复查修复阅读事务、目录重试、终局互斥/URL、回响触发与恢复 UI；aggregate static PASS、story runtime 8/8、DB 45/45。旧 `1415a56` APPROVE 不适用于当前修复；L3 release 与独立复审进行中，未 push/发布。 |
+| T163 | agent | Arcade 0.25.0 正式叙事与美术运行时接入 | REVIEW_FIXES | T162 | 发版前复查修复阅读事务、目录重试、终局互斥/URL、回响触发与恢复 UI；aggregate static PASS、story runtime 9/9、DB 45/45、独立复审增量 CONFIRMED；候选 `f0965eb`，L3 release 执行中，未 push/发布。 |
 | T162 | agent | Arcade 0.24.6 恢复、加载与错误反馈稳定性 | GATE_PASSED | T161 | 纯 loader/migration/error-code 模块并真实接线；候选 `3098af0`，validate_site PASS、PWA 18/18、full 658/658，Reviewer 三轮后 APPROVE；未 push/发布，release/full profile/真机 NOT_RUN。证据见 `docs/arcade-life/INTEGRATION-0.24.6.md`。 |
 | T161 | agent | Arcade 0.24.5 主线行动、终局路线与起源披露收口 | GATE_PASSED | T160 | nextAction 十项联合、真实章节/终局规划、首次接受来源 gate；候选 `1d7a9f0`，full flow 658/658、crossover 239/239，Reviewer 三轮后 APPROVE；未 push/发布，release/full profile/真机 NOT_RUN。证据见 `docs/arcade-life/INTEGRATION-0.24.5.md`。 |
 | T160 | agent | Arcade 0.24.4 跨职业入口闭环与统一行动授权 | GATE_PASSED | T159 | 统一 action intent / 只读 resolver，后接受职业独立首次到港与邀请返回上下文；候选 `1450d0d`，纯 Node 门禁全绿，crossover 239/239，跨职业到港 10/10，Reviewer 增量 APPROVE；未 push/发布，release/full/真机 NOT_RUN。证据见 `docs/arcade-life/INTEGRATION-0.24.4.md`。 |

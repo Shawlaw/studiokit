@@ -4393,7 +4393,7 @@
           var options = {
             clue: Object.assign({}, clone(clue), (function () {
               var copy = internal.storyCopy && internal.storyCopy.professions[clue.gameId];
-              return copy && copy.clue ? { ambientText: copy.clue, ambientLabel: copy.roleLabel || clue.ambientLabel } : {};
+              return copy && copy.clue ? { ambientText: copy.clue } : {};
             })()),
             onOpen: function () {
               try {

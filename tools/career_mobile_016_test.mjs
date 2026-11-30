@@ -872,12 +872,15 @@ async function phaseEntry(page) {
   );
   await touchClick(page, ARRIVAL_LEAVE_SELECTOR);
   await page.waitFor(`!document.querySelector('[data-career-panel="arrival"]')`, { timeout: 8000 });
+  await page.waitFor(`!!document.querySelector('[data-career-panel="mailbox"]')`, { timeout: 8000 });
   const afterArrival = await page.evaluate(`(() => ({ panels: Array.from(document.querySelectorAll('[data-career-panel]')).map((node) => node.getAttribute('data-career-panel')), stage: window.ArcadeCareer.state().stage }))()`);
   record(
-    'ENTRY 离开到港面板后无残留面板且阅读阶段保持',
-    !!(afterArrival && afterArrival.panels.length === 0 && EARLY_READING_STAGES.indexOf(afterArrival.stage) >= 0),
+    'ENTRY 离开到港面板后恢复原信箱上下文且阅读阶段保持',
+    !!(afterArrival && JSON.stringify(afterArrival.panels) === '["mailbox"]' && EARLY_READING_STAGES.indexOf(afterArrival.stage) >= 0),
     JSON.stringify(afterArrival)
   );
+  await esc(page);
+  await page.waitFor(`document.querySelectorAll('[data-career-panel]').length === 0`, { timeout: 8000 });
 
   /* 到港面板之后必须显式打开港口（0.23 不自动开）；E 组同一路径。 */
   await page.evaluate(`(() => { const b = document.getElementById('d1613-trigger'); if (b) b.focus(); return window.ArcadeCareer.openTown(); })()`);
@@ -949,6 +952,15 @@ async function phaseEntry(page) {
   );
   await touchClick(page, ARRIVAL_LEAVE_SELECTOR);
   await page.waitFor(`!document.querySelector('[data-career-panel="arrival"]')`, { timeout: 8000 });
+  await page.waitFor(`!!document.querySelector('[data-career-panel="mailbox"]')`, { timeout: 8000 });
+  const afterReentryArrival = await page.evaluate(`(() => ({ panels: Array.from(document.querySelectorAll('[data-career-panel]')).map((node) => node.getAttribute('data-career-panel')), stage: window.ArcadeCareer.state().stage }))()`);
+  record(
+    'ENTRY 身份建立后再离开到港面板同样恢复原信箱上下文',
+    !!(afterReentryArrival && JSON.stringify(afterReentryArrival.panels) === '["mailbox"]' && EARLY_READING_STAGES.indexOf(afterReentryArrival.stage) >= 0),
+    JSON.stringify(afterReentryArrival)
+  );
+  await esc(page);
+  await page.waitFor(`document.querySelectorAll('[data-career-panel]').length === 0`, { timeout: 8000 });
   await page.evaluate(`(() => { const b = document.getElementById('d1613-trigger'); if (b) b.focus(); return window.ArcadeCareer.openTown(); })()`);
   await page.waitFor(`!!document.querySelector('[data-career-panel="town"] [data-port-tabpanel="home"] button[id^="port-story-"]')`, { timeout: 15000 });
   await sleep(300);

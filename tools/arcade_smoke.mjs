@@ -16,6 +16,8 @@ const ARTIFACTS = path.join(ROOT, 'test-artifacts');
 const SERVER_PORT = envPort('ARCADE_SMOKE_PORT', 8765);
 const CDP_PORT = envPort('ARCADE_CDP_PORT', 9333);
 const { results, record, assert, summary } = createRecorder();
+const registry = JSON.parse(fs.readFileSync(path.join(ROOT, 'shared/tool-registry.json'), 'utf8'));
+const ARCADE_VERSION = registry.tools.find((tool) => tool.id === 'arcade').version;
 
 async function main() {
   fs.mkdirSync(ARTIFACTS, { recursive: true });
@@ -46,8 +48,8 @@ async function main() {
     })()`);
     assert(home.cards >= 2, 'home cards=' + home.cards);
     assert(home.href.indexOf('apps/arcade') !== -1, 'arcade card not clickable: ' + JSON.stringify(home));
-    assert(home.version.indexOf('0.24.3') !== -1, 'arcade version missing on home card');
-    record('门户街机厅卡片可点击且版本 0.24.3', true);
+    assert(home.version.indexOf(ARCADE_VERSION) !== -1, 'arcade version missing on home card');
+    record('门户街机厅卡片可点击且版本 ' + ARCADE_VERSION, true);
 
     /* ---------- GitHub Pages 项目子路径：shell 返回链接 ---------- */
     await cdp.navigate(base + '/studiokit/apps/arcade/games/star-raid.html');
@@ -68,10 +70,10 @@ async function main() {
       cards: document.querySelectorAll('.hall-card').length,
       runs: window.Arcade && Arcade.RunSave.count()
     })`);
-    assert(hallInfo.version === '0.24.3', 'version is ' + hallInfo.version);
+    assert(hallInfo.version === ARCADE_VERSION, 'version is ' + hallInfo.version);
     assert(hallInfo.games === 16, 'game count is ' + hallInfo.games);
     assert(hallInfo.cards === 16, 'card count is ' + hallInfo.cards);
-    record('中心页 16 款游戏与版本 0.24.3', true);
+    record('中心页 16 款游戏与版本 ' + ARCADE_VERSION, true);
 
     await cdp.evaluate(`(() => { const i = document.querySelector('[data-search]'); i.value = '雪铃'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
     await sleep(120);
@@ -2886,7 +2888,7 @@ async function main() {
       version: window.Arcade && Arcade.version,
       title: document.title
     })`);
-    assert(offlineHall.cards === 16 && offlineHall.version === '0.24.3', 'offline hall failed: ' + JSON.stringify(offlineHall));
+    assert(offlineHall.cards === 16 && offlineHall.version === ARCADE_VERSION, 'offline hall failed: ' + JSON.stringify(offlineHall));
     const offlineStatus = await cdp.evaluate(`(async () => {
       try {
         await Arcade.Offline.register();
@@ -2908,7 +2910,7 @@ async function main() {
       overlay: !!document.querySelector('[data-overlay]'),
       version: window.Arcade && window.Arcade.version
     })`);
-    assert(offlineGame.hasArcade && offlineGame.overlay && offlineGame.version === '0.24.3', 'offline game failed: ' + JSON.stringify(offlineGame));
+    assert(offlineGame.hasArcade && offlineGame.overlay && offlineGame.version === ARCADE_VERSION, 'offline game failed: ' + JSON.stringify(offlineGame));
     await cdp.navigate(base + '/apps/arcade/games/not-preloaded.html');
     const offlineMissing = await cdp.text('body');
     assert(offlineMissing && offlineMissing.includes('还没有预载'), 'offline missing page: ' + String(offlineMissing).slice(0, 120));
